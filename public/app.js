@@ -13,6 +13,9 @@ const widgets = {
   calendar:["Calendar","calendar","Browse the days of each month"]
 };
 const paths = {
+  menu:'<path d="M3 5.5h18M3 12h18M3 18.5h18"/>',
+  home:'<path d="m2.5 10.5 8.2-7.1a2 2 0 0 1 2.6 0l8.2 7.1M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9"/>',
+  weather:'<circle cx="15.5" cy="8.5" r="4"/><path d="M15.5 1v1M8 8.5h1m13 0h1M10.2 3.2l.7.7m9.2 9.2.7.7m0-10.6-.7.7"/><path fill="var(--panel)" d="M5.5 21a3.5 3.5 0 0 1-.2-7 5 5 0 0 1 9.8.7 3.2 3.2 0 1 1 .4 6.3Z"/>',
   moon:'<path d="M20.5 14.1A9 9 0 0 1 9.9 3.5a9 9 0 1 0 10.6 10.6Z"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   full:'<path d="M3.5 9V4h5M15.5 4h5v5m0 6v5h-5m-7 0h-5v-5"/>',
@@ -87,6 +90,13 @@ function modal(title,body,kind=""){
   panel.scrollTop=0;
   $("[autofocus]",panel)?.focus();
 }
+function openMenu(){
+  const pages={home:["Home","home"],calendar:widgets.calendar,weather:["Weather","weather"],radar:widgets.radar,
+    cameras:["Cameras","camera"],notes:widgets.notes,news:["News","news"]};
+  const active=board.dataset.view||"home";
+  modal("Homeboard",`<nav aria-label="Main">${Object.entries(pages).map(([key,[label,glyph]])=>
+    `<button data-page="${key}" ${key===active?'aria-current="page"':""}>${icon(glyph)}${label}</button>`).join("")}</nav>`,"drawer");
+}
 panel.addEventListener("click",e=>{
   if(e.target!==panel)return;
   const b=panel.getBoundingClientRect();
@@ -95,7 +105,7 @@ panel.addEventListener("click",e=>{
 panel.addEventListener("close",()=>{
   clearTimeout(searchID);
   stopVideo();
-  stopRadar();
+  if(!panel.matches(".drawer"))stopRadar();
   panel.replaceChildren();
 });
 function updateWidget(key,html){
@@ -554,7 +564,8 @@ async function showCamera(id){
 function renderCalendar(){
   const now=new Date(), month=new Date(now.getFullYear(),now.getMonth()+monthOffset,1);
   const length=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
-  const days=[..."SMTWTFS"].map(d=>`<b>${d}</b>`).join("")+"<i></i>".repeat(month.getDay())+
+  const weekdays=board.dataset.view==="calendar"?["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]:[..."SMTWTFS"];
+  const days=weekdays.map(d=>`<b>${d}</b>`).join("")+"<i></i>".repeat(month.getDay())+
     Array.from({length},(_,i)=>`<span class="${!monthOffset&&i+1===now.getDate()?"today":""}">${i+1}</span>`).join("");
   updateWidget("calendar",`<div class="widget-head"><h2 class="widget-title">${icon("calendar")}${fmt(month,{month:"long",year:"numeric"})}</h2><div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}</div></div><div class="month">${days}</div>`);
 }
@@ -592,7 +603,8 @@ async function loadRadar(){
   }
 }
 function renderRadar(){
-  updateWidget("radar",titleBar("radar",`<div class="pair"><span class="radar-place">${safe(state.place.name.split(",")[0])}</span>${btn("map","full","Expand radar")}</div>`)+radarView());
+  const expanded=board.dataset.view==="radar";
+  updateWidget("radar",titleBar("radar",`<div class="pair"><span class="radar-place">${safe(state.place.name.split(",")[0])}</span>${expanded?"":btn("map","full","Expand radar")}</div>`)+radarView(expanded));
   if($("#radar .map"))mapWatch.observe($("#radar .map"));
   frame();
 }
@@ -620,16 +632,18 @@ function controls(){
 }
 function renderBoard(){
   mapWatch.disconnect();
-  const layout=draft||state.layout;
+  const view=board.dataset.view;
+  const rows=view?[[[view,12]]]:(draft||state.layout).rows;
   picked=null;
-  board.innerHTML=layout.rows.map((row,r)=>`<section class="row" aria-label="Row ${r+1}">${row.map(([id,w],i)=>{
+  board.innerHTML=rows.map((row,r)=>`<section class="row" aria-label="Row ${r+1}">${row.map(([id,w],i)=>{
     const label=widgets[id][0];
     const editing=draft?`<button class="shield" data-pick="${id}" aria-label="Move ${label}"><span>${icon("grip")}${label}</span></button>
       <button class="remove-card" data-hide="${id}" aria-label="Hide ${label}" title="Hide ${label}">${icon("minus")}</button>
       ${i<row.length-1?`<div class="divider col-split" tabindex="0" role="separator" aria-label="Resize ${label} horizontally" aria-orientation="vertical" data-cell="${r},${i}"></div>`:""}`:"";
     return `<article class="widget ${id}-widget" id="${id}" aria-label="${label}"><div class="body" ${draft?"inert":""}><div class="empty">Loading ${label.toLowerCase()}…</div></div>${editing}</article>`;
-  }).join("")}${draft&&layout.rows.length===2&&!r?'<div class="divider row-split" tabindex="0" role="separator" aria-label="Resize row heights" aria-orientation="horizontal" data-cell="height"></div>':""}</section>`).join("");
-  applySizes();controls();
+  }).join("")}${draft&&rows.length===2&&!r?'<div class="divider row-split" tabindex="0" role="separator" aria-label="Resize row heights" aria-orientation="horizontal" data-cell="height"></div>':""}</section>`).join("");
+  if(!view)applySizes();
+  controls();
   renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();
   if($("#radar"))renderRadar();
   if(draft){
@@ -780,6 +794,21 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("button");
   if(!b||b.disabled||ignoreClick||!state)return;
   const d=b.dataset;
+  if(d.page){
+    panel.close();
+    if(d.page===(board.dataset.view||"home"))return;
+    stopRadar();
+    const home=d.page==="home";
+    if(home)delete board.dataset.view;else board.dataset.view=d.page;
+    $("#normal [data-page=home]").hidden=home;
+    $('[data-act="edit"]').hidden=!home;
+    document.title=home?"Homeboard":widgets[d.page][0]+" · Homeboard";
+    board.setAttribute("aria-label",home?"Home dashboard":widgets[d.page][0]);
+    renderBoard();refresh();loadBlink();
+    window.scrollTo(0,0);
+    $('[data-act="menu"]').focus({preventScroll:true});
+    return;
+  }
   if(d.pick){
     if(picked&&picked!==d.pick)move(picked,d.pick);
     else {picked=picked?null:d.pick;controls()}
@@ -793,6 +822,7 @@ document.addEventListener("click",async e=>{
   if(d.story!==undefined)return readStory(Number(d.story));
   if(d.retry)return refresh();
   switch(d.act){
+    case "menu":openMenu();break;
     case "theme":
       root.classList.toggle("dark");
       localStorage.setItem("homeboard-theme",root.classList.contains("dark")?"dark":"light");appearance();break;
