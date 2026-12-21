@@ -9,7 +9,7 @@ services:
     security_opt:
       - no-new-privileges:true
     ports:
-      - "127.0.0.1:8787:8787"
+      - "127.0.0.1:8787:8788"
       - "100.84.124.11:8787:8787"
     volumes:
       - home-data:/data

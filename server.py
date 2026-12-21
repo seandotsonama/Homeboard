@@ -8,6 +8,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
+import blink_cameras
+
 file = Path("/data/home.json")
 state_lock = threading.Lock()
 initial = {
@@ -101,13 +103,21 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://ichef.bbci.co.uk; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-        self.send_header("Cache-Control", "private, max-age=86400" if self.path.endswith(".png") else "no-store")
+        self.send_header("Cache-Control", "private, max-age=86400" if self.path.endswith(".png") and not self.path.startswith("/api/") else "no-store")
         super().end_headers()
 
-    def reply(self, data, status=200):
+    def log_request(self, code="-", size="-"):
+        if not self.path.startswith("/api/blink/"):
+            super().log_request(code, size)
+
+    def reply(self, data, status=200, cookie=None):
         body = json.dumps(data, allow_nan=False).encode()
         self.send_response(status)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -121,7 +131,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(403)
         url = urlsplit(self.path)
         args = parse_qs(url.query)
-        if url.path in ("/", "/editor", "/display"):
+        if url.path.startswith("/api/blink/"):
+            return blink_cameras.dispatch(self, url.path)
+        if url.path in ("/", "/editor", "/display", "/blink"):
             self.path = "/index.html"
             return super().do_GET()
         if url.path == "/api/state":
@@ -159,6 +171,22 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply({"error": "This feed is unavailable. Try again shortly."}, 503)
         self.send_error(404)
 
+    def do_POST(self):
+        if (not self.valid_host() or not self.path.startswith("/api/blink/") or
+                self.headers.get("Origin") != "http://" + self.headers["Host"] or
+                self.headers.get_content_type() != "application/json"):
+            return self.reply({"error": "Open camera setup from Homeboard."}, 403)
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 4096:
+                raise ValueError()
+            body = json.loads(self.rfile.read(size))
+            if not isinstance(body, dict):
+                raise ValueError()
+        except ValueError:
+            return self.reply({"error": "Invalid camera request."}, 400)
+        blink_cameras.dispatch(self, self.path, body)
+
     def do_PUT(self):
         global state
         if not self.valid_host() or self.path != "/api/state" or self.headers.get("Origin") != "http://" + self.headers["Host"]:
@@ -192,4 +220,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply({"error": "Could not save to the Docker volume."}, 500)
 
 
+setup_server = ThreadingHTTPServer(("0.0.0.0", 8788), Handler)
+threading.Thread(target=setup_server.serve_forever, daemon=True).start()
 ThreadingHTTPServer(("0.0.0.0", 8787), Handler).serve_forever()

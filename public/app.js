@@ -9,7 +9,7 @@ const widgets = {
   radar:["Radar","radar","Local precipitation and playback"],
   notes:["Notes","note","Shared, editable sticky notes"],
   news:["Top stories","news","Headlines by topic from BBC News"],
-  cameras:["Blink cameras","camera","Two sample camera views"],
+  cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
   calendar:["Calendar","calendar","Browse the days of each month"]
 };
 const paths = {
@@ -21,6 +21,7 @@ const paths = {
   radar:'<circle cx="12" cy="12" r="9.6"/><path d="M16.8 10A5.2 5.2 0 1 1 14 7.2M12 12l6.6-6.6"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
   note:'<path d="M14 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8Zm0 0v-5a2 2 0 0 1 2-2h5M8 8h8m-8 4h3"/>',
   news:'<path d="M4 20a2 2 0 0 1-2-2V6h4m0 12a2 2 0 0 1-2 2h15q2 0 2-2V3H6v15Zm4-11h7m-7 4h7m-7 4h3m3 0h1"/>',
+  settings:'<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>',
   camera:'<rect x="2" y="5" width="13.5" height="14" rx="3"/><path d="m15.5 10 6-3.4v10.8l-6-3.4"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h1m3 0h1m3 0h1"/>',
   plus:'<path d="M5 12h14M12 5v14"/>', minus:'<path d="M5 12h14"/>', close:'<path d="m6 6 12 12M6 18 18 6"/>',
@@ -44,7 +45,9 @@ let state, draft, past=[], future=[], picked=null, weather, stories=[], frames=[
 let toastID, searchID, saving=false, newsID=0, weatherID=0;
 const topics=["U.S.","World","Business","Technology","Science"];
 const colors=["yellow","mint","blue","rose","lilac"];
-const cameras=[["Front door","door"],["Driveway","drive"]];
+const onMac = ["127.0.0.1","localhost"].includes(location.hostname);
+const setupURL = "http://127.0.0.1:8787/blink";
+let blinkState={phase:"loading"}, cameraPage=0, viewing, checking=false, setupRequested=location.pathname==="/blink";
 const fmt = (date,opts) => date.toLocaleString("en-US",opts);
 const shortTime = date => fmt(date,{hour:"numeric",minute:"2-digit"});
 const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
@@ -91,6 +94,7 @@ panel.addEventListener("click",e=>{
 });
 panel.addEventListener("close",()=>{
   clearTimeout(searchID);
+  stopVideo();
   stopRadar();
   panel.replaceChildren();
 });
@@ -351,12 +355,201 @@ document.addEventListener("change",async e=>{
     stories=[];renderNews();loadNews();
   }
 });
-function renderCameras(){
-  updateWidget("cameras",titleBar("cameras",'<span class="small-tag">Sample images</span>')+
-    `<div class="cameras">${cameras.map(([name,key],i)=>`<button class="camera" data-camera="${i}" aria-label="Expand ${name} sample"><img alt="" src="/${key}.png"><span class="cam-meta">${name}${icon("full")}</span></button>`).join("")}</div>`);
+const blinkRequest = (route,body={}) => request("blink/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+const thumbURL = c => "/api/blink/image/"+encodeURIComponent(c.id)+"?v="+c.image;
+function snapshotTime(c){
+  if(!c.image)return "No snapshot yet";
+  if(!c.time)return "Latest snapshot";
+  const date=new Date(c.time*1000);
+  return (date.toDateString()===new Date().toDateString()?"":fmt(date,{month:"short",day:"numeric"})+" · ")+shortTime(date);
 }
-function showCamera(i){
-  modal(cameras[i][0],`<img alt="Simulated view of the ${cameras[i][0]}" src="/${cameras[i][1]}.png"><div class="label-row"><span class="subtle">Sample image · Blink is not connected</span><button class="secondary" data-camera="${1-i}">${cameras[1-i][0]}</button></div>`,"wide photo");
+async function loadBlink(){
+  if(checking||(!$("#cameras")&&!setupRequested&&!location.hash.startsWith("#blink=")))return;
+  checking=true;
+  let pairingError;
+  const code=location.hash.match(/^#blink=([0-9]{8})$/)?.[1];
+  if(code){
+    history.replaceState(null,"",location.pathname);
+    try{await blinkRequest("pair",{code})}catch(error){pairingError=error.message}
+  }
+  try{
+    const value=await request("blink/status");
+    if(JSON.stringify(value)!==JSON.stringify(blinkState)||value.phase==="ready"&&Date.now()/1000-value.checked>240){
+      blinkState=value;
+      if(value.phase!=="ready"&&$(".cam-player",panel))panel.close();
+      renderCameras();
+    }
+    if(code&&!pairingError&&value.phase==="ready")notify("This screen is paired with Blink");
+    if(setupRequested){
+      setupRequested=false;
+      history.replaceState(null,"","/");
+      blinkSetup();
+    }
+  }catch{blinkState={phase:"offline"};renderCameras()}
+  finally{checking=false}
+  if(pairingError)notify(pairingError);
+}
+function renderCameras(){
+  if(!$("#cameras"))return;
+  const {phase,cameras=[],checked}=blinkState;
+  const admin=onMac&&!screenOnly;
+  const settings=admin?btn("blink","settings","Camera settings","square soft"):"";
+  if(!cameras.length){
+    const messages={
+      loading:["Checking cameras…",""],
+      setup:["Connect your Blink cameras","See the latest snapshots and tap to watch live."],
+      verify:["Finish signing in","Enter the code Blink sent you on this Mac."],
+      locked:["Pair this screen","Get a pairing code from Camera settings on your Mac."],
+      reconnect:["Sign in again","Reconnect Blink on your Mac to see your cameras."],
+      offline:["Blink is unavailable","Check your connection and try again."],
+      ready:["No cameras found","Check that your cameras appear in the Blink app."]
+    };
+    const [title,detail]=messages[phase];
+    const label=phase==="locked"?"Pair screen":phase==="verify"?"Enter code":admin?"Connect Blink":"Connect on Mac";
+    let action="";
+    if(phase==="offline")action='<button class="secondary" data-act="blinkRetry">Try again</button>';
+    else if(phase==="locked"||(["setup","verify","reconnect"].includes(phase)&&!screenOnly))
+      action='<button class="primary" data-act="blink">'+label+'</button>';
+    updateWidget("cameras",titleBar("cameras",["ready","offline"].includes(phase)?settings:"")+
+      `<div class="cam-empty"><div class="cam-emblem">${icon("camera")}</div><div><b>${title}</b><p>${detail}</p></div>${action}</div>`);
+    return;
+  }
+  const pages=Math.ceil(cameras.length/2);
+  cameraPage=(cameraPage+pages)%pages;
+  const page=cameras.slice(cameraPage*2,cameraPage*2+2);
+  const arrows=pages>1?`<button data-cam-page="-1" class="square" aria-label="Previous cameras">${icon("prev")}</button><span>${cameraPage+1}/${pages}</span><button data-cam-page="1" class="square" aria-label="Next cameras">${icon("next")}</button>`:"";
+  const late=Date.now()/1000-checked>240;
+  const cards=page.map(c=>`<button class="camera" data-camera="${safe(c.id)}" aria-label="Watch ${safe(c.name)} live">
+    ${c.image?`<img alt="" src="${thumbURL(c)}">`:""}
+    <span class="cam-signals">${c.low?"<small>Low battery</small>":""}${c.motion?"<small>Motion</small>":""}</span>
+    <span class="cam-meta"><span><b>${safe(c.name)}</b><small>${safe(snapshotTime(c))}</small></span>${icon("play")}</span>
+  </button>`).join("");
+  updateWidget("cameras",titleBar("cameras",`<div class="pair cam-tools">${late?'<span class="small-tag">Offline</span>':""}${arrows}${settings}</div>`)+`<div class="cameras">${cards}</div>`);
+}
+function cameraError(error){
+  const message=$("#cam-error",panel);
+  if(message){message.textContent=error.message;message.hidden=false}
+  else notify(error.message);
+}
+async function blinkAction(route,body={}){
+  const value=await blinkRequest(route,body);
+  blinkState=value;
+  cameraPage=0;
+  renderCameras();
+  return value;
+}
+function blinkSetup(){
+  const {phase,cameras=[]}=blinkState;
+  if(phase==="offline"&&onMac){
+    modal("Blink unavailable",'<p class="cam-info">Check your connection and try again. Your saved session is still on this Mac.</p><div class="form-actions"><button class="quiet" data-act="blinkDisconnect">Disconnect</button><button class="primary" data-act="close">Close</button></div>');
+    return;
+  }
+  if(phase==="ready"&&onMac){
+    modal("Camera settings",`<p class="cam-info">${cameras.length} connected · Snapshots update after activity. Tap a camera for a short live view.</p>
+      <div class="cam-list">${cameras.map(c=>`<div>${icon("camera")}<b>${safe(c.name)}</b><span>${safe(snapshotTime(c))}</span></div>`).join("")}</div>
+      <p class="cam-info">Pair only screens you trust. Disconnecting removes access from every screen.</p>
+      <div class="form-actions cam-buttons"><button class="quiet" data-act="blinkDisconnect">Disconnect</button><button class="secondary" data-act="pairCode">Pair screen</button><button class="primary" data-act="close">Done</button></div>`);
+    return;
+  }
+  if(phase!=="locked"&&!onMac){
+    modal("Connect Blink",`<p class="cam-info">Open setup on the Mac running Homeboard. Enter your Blink login there to connect your cameras.</p><div class="form-actions"><a class="button primary" href="${setupURL}">Open Mac setup ${icon("next")}</a></div>`);
+    return;
+  }
+  const pairing=phase==="locked", verify=phase==="verify";
+  const route=pairing?"pair":verify?"verify":"login";
+  const title=pairing?"Pair this screen":verify?"Verify your Blink account":"Connect Blink";
+  const info=pairing?`On the Mac running Homeboard, open <a href="${setupURL}" target="_blank" rel="noopener">Camera settings</a> and choose Pair screen. Enter that eight-digit code here.`:
+    verify?"Enter the verification code Blink sent you by text or email.":
+    "Sign in here on your Mac. Homeboard uses BlinkPy to connect to Blink and saves a session in Docker. Your password is never saved by Homeboard.";
+  const fields=pairing||verify?`<label class="field">${pairing?"Pairing code":"Blink verification code"}<input name="code" type="text" inputmode="numeric" pattern="[0-9]{${pairing?"8":"4,10"}}" maxlength="${pairing?8:10}" required autofocus autocomplete="one-time-code"></label>`:
+    '<label class="field">Blink email<input name="email" type="email" required autofocus autocomplete="username"></label><label class="field">Password<input name="password" type="password" required autocomplete="current-password"></label>';
+  modal(title,`<form id="cam-form" method="post"><p class="cam-info">${info}</p>${fields}<p id="cam-error" class="form-error" role="alert" hidden></p>
+    <div class="form-actions"><button type="button" data-act="${verify?"blinkCancel":"close"}" class="quiet">${verify?"Start again":"Cancel"}</button>
+    <button class="primary">${pairing?"Pair screen":verify?"Verify":"Sign in"}</button></div></form>`);
+  $("#cam-form").onsubmit=async e=>{
+    e.preventDefault();
+    const form=e.currentTarget, button=$(".primary",form), label=button.textContent;
+    const values=Object.fromEntries(new FormData(form));
+    if(form.elements.password)form.elements.password.value="";
+    if(form.elements.code)form.elements.code.value="";
+    button.disabled=true;button.textContent=pairing?"Pairing…":"Connecting…";
+    $("#cam-error",form).hidden=true;
+    try{
+      if(pairing){await blinkRequest(route,values);await loadBlink();panel.close();notify("Screen paired");return}
+      const result=await blinkAction(route,values);
+      if(!form.isConnected)return;
+      if(result.phase==="verify"){blinkSetup();return}
+      modal("Blink connected",`<p class="cam-info">Homeboard found ${result.cameras.length} camera${result.cameras.length===1?"":"s"}. You can view them here or pair this browser with your usual dashboard.</p>
+        <div class="form-actions cam-buttons"><button class="secondary" data-act="close">Stay on this Mac</button><button id="open-paired" class="primary">Open dashboard</button></div>`);
+      $("#open-paired").onclick=async()=>{
+        try{const {code}=await blinkRequest("code");location.replace("http://100.84.124.11:8787/#blink="+code)}catch(error){cameraError(error)}
+      };
+    }catch(error){cameraError(error)}
+    finally{button.disabled=false;button.textContent=label}
+  };
+}
+async function newPairCode(){
+  try{
+    const {code}=await blinkRequest("code");
+    modal("Pair another screen",`<p class="cam-info">On the other screen, choose Pair screen in the Blink widget and enter this one-time code.</p>
+      <div class="pair-number">${code.slice(0,4)} ${code.slice(4)}</div>
+      <p class="cam-info">Expires in two minutes. Paired screens have camera access for 90 days.</p>
+      <div class="form-actions"><button class="secondary" data-act="pairCode">New code</button><button class="primary" data-act="close">Done</button></div>`);
+  }catch(error){cameraError(error)}
+}
+function confirmDisconnect(){
+  modal("Disconnect Blink?",'<p class="cam-info">This removes the saved Blink session and camera access on all paired screens. Your Blink account and recordings will stay unchanged.</p><div class="form-actions"><button class="quiet" data-act="close">Cancel</button><button id="disconnect" class="danger">Disconnect</button></div>');
+  $("#disconnect").onclick=async()=>{
+    try{await blinkAction("disconnect");panel.close();notify("Blink disconnected")}catch(error){cameraError(error)}
+  };
+}
+function stopVideo(){
+  if(!viewing)return;
+  viewing.abort();
+  viewing=null;
+  if($("#live-state",panel))panel.close();
+}
+async function showCamera(id){
+  const c=blinkState.cameras?.find(camera=>camera.id===id);
+  if(!c)return;
+  viewing?.abort();
+  const controller=new AbortController();
+  viewing=controller;
+  const still=c.image?thumbURL(c):"";
+  modal(c.name,`<div class="cam-player"><img ${still?`src="${still}"`:"hidden"} alt="${safe(c.name)} camera"><span id="live-state" role="status">Connecting…</span></div>
+    <div class="label-row cam-footer"><span class="subtle" id="cam-message">Starting live view…</span><button id="live-toggle" class="secondary" data-act="stopVideo">Stop</button></div>`,"wide photo camera-view");
+  const img=$(".cam-player img",panel), badge=$("#live-state"), message=$("#cam-message"), toggle=$("#live-toggle");
+  let started=false,problem="";
+  try{
+    const response=await fetch("/api/blink/live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id}),signal:controller.signal});
+    if(!response.ok)throw new Error((await response.json()).error);
+    const reader=response.body.getReader(),decoder=new TextDecoder();
+    let buffer="";
+    while(true){
+      const {value,done}=await reader.read();
+      if(done||controller.signal.aborted)break;
+      buffer+=decoder.decode(value,{stream:true});
+      const frames=buffer.split("\n");
+      buffer=frames.pop();
+      if(!frames.length)continue;
+      const frame=frames.at(-1);
+      if(frame.startsWith("!")){problem=frame.slice(1);break}
+      img.src="data:image/jpeg;base64,"+frame;
+      img.hidden=false;
+      if(!started){
+        started=true;badge.textContent="Live";badge.classList.add("is-live");
+        message.textContent="Live video · Closes automatically to save battery";
+      }
+    }
+  }catch(error){if(!controller.signal.aborted)problem=error.message}
+  if(controller.signal.aborted)return;
+  viewing=null;badge.classList.remove("is-live");
+  badge.textContent=still?"Snapshot":"No image";
+  if(still)img.src=still;else img.hidden=true;
+  message.textContent=(problem|| (started?"Live view ended.":"Live view unavailable."))+" "+snapshotTime(c);
+  delete toggle.dataset.act;
+  toggle.dataset.camera=id;toggle.textContent="Try live";
+  loadBlink();
 }
 function renderCalendar(){
   const now=new Date(), month=new Date(now.getFullYear(),now.getMonth()+monthOffset,1);
@@ -455,7 +648,7 @@ function startEdit(){
 function endEdit(){
   draft=null;past=[];future=[];
   history.replaceState(null,"","/");
-  renderBoard();refresh();
+  renderBoard();refresh();loadBlink();
 }
 function remember(previous){
   past.push(previous);if(past.length>40)past.shift();
@@ -595,7 +788,8 @@ document.addEventListener("click",async e=>{
   if(d.hide)return toggleWidget(d.hide);
   if(d.toggle){toggleWidget(d.toggle);chooser();return}
   if(d.note!==undefined)return noteEditor(Number(d.note));
-  if(d.camera!==undefined)return showCamera(Number(d.camera));
+  if(d.camera!==undefined)return showCamera(d.camera);
+  if(d.camPage){cameraPage+=Number(d.camPage);renderCameras();return}
   if(d.story!==undefined)return readStory(Number(d.story));
   if(d.retry)return refresh();
   switch(d.act){
@@ -614,6 +808,14 @@ document.addEventListener("click",async e=>{
     case "zoomIn":case "zoomOut":zoom=clamp(zoom+(d.act==="zoomIn"?1:-1),5,10);frame();break;
     case "close":panel.close();break;
     case "addNote":noteEditor(-1);break;
+    case "blink":blinkSetup();break;
+    case "pairCode":newPairCode();break;
+    case "blinkCancel":
+      try{await blinkAction("cancel");blinkSetup()}catch(error){cameraError(error)}
+      break;
+    case "blinkDisconnect":confirmDisconnect();break;
+    case "stopVideo":stopVideo();break;
+    case "blinkRetry":loadBlink();break;
     case "next":case "prev":case "today":monthOffset=d.act==="today"?0:monthOffset+(d.act==="next"?1:-1);renderCalendar();break;
     case "edit":startEdit();break;
     case "widgets":chooser();break;
@@ -645,11 +847,12 @@ async function sync(){
     if(!state)board.innerHTML='<div class="empty">Waiting for Homeboard…</div>';
   }
 }
-clock();appearance();sync();
+clock();appearance();sync().then(loadBlink);
+setInterval(()=>{if(!document.hidden&&!draft&&$("#cameras")&&!viewing)loadBlink()},30000);
 document.addEventListener("fullscreenchange",appearance);
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){stopRadar();return}
-  clock();sync();if(state&&!draft)refresh();
+  if(document.hidden){stopRadar();stopVideo();return}
+  clock();sync();if(state&&!draft){refresh();loadBlink()}
 });
 setInterval(clock,10000);
 setInterval(sync,5000);
