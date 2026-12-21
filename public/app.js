@@ -152,20 +152,51 @@ function skyIcon(code,day){
   return `<svg viewBox="0 0 40 35" role="img" aria-label="${label}" stroke-linecap="round">${sky}${cloud}</svg>`;
 }
 function renderWeather(){
-  if(!weather)return;
+  if(!weather||!$("#weather"))return;
   const {current:c,daily:d,hourly:h}=weather;
   const start=h.time.findIndex(t=>t.slice(0,13)===c.time.slice(0,13));
-  const hours=h.time.slice(start,start+6).map((iso,i)=>{
+  const offset=$(".hourly")?.scrollLeft||0;
+  const hours=h.time.slice(start,start+24).map((iso,i)=>{
     const hour=Number(iso.slice(11,13)), pos=start+i;
     return `<span class="hour"><span>${i?(hour%12||12)+(hour>=12?" PM":" AM"):"Now"}</span>${skyIcon(i?h.weather_code[pos]:c.weather_code,i?h.is_day[pos]:c.is_day)}<strong>${Math.round(i?h.temperature_2m[pos]:c.temperature_2m)}°</strong></span>`;
   }).join("");
-  $("#weather")?.classList.toggle("night",!c.is_day);
+  $("#weather").classList.toggle("night",!c.is_day);
   updateWidget("weather",`<button class="weather-scene" data-act="forecast" aria-label="Open weather forecast for ${safe(state.place.name)}">
     <span class="place">${icon("location")}<span>${safe(state.place.name)}</span></span>
     <span class="temp">${Math.round(c.temperature_2m)}<small>°</small></span>
     <span class="condition">${describe(c.weather_code,c.is_day)}</span>
     <span class="highlow"><span>H ${Math.round(d.temperature_2m_max[0])}°</span><span>L ${Math.round(d.temperature_2m_min[0])}°</span></span>
-    </button><button data-act="forecast" class="hourly" aria-label="See seven-day forecast">${hours}</button>`);
+    </button><div class="hour-row" role="group" aria-label="Hourly forecast">
+      ${btn("earlierHours","prev","Earlier hours","hour-nav")}
+      <button data-act="forecast" class="hourly" aria-label="See seven-day forecast">${hours}</button>
+      ${btn("laterHours","next","Later hours","hour-nav")}
+    </div>`);
+  const row=$(".hourly");
+  row.onscroll=()=>{
+    row.previousElementSibling.disabled=row.scrollLeft<=1;
+    row.nextElementSibling.disabled=row.scrollLeft+row.clientWidth>=row.scrollWidth-1;
+  };
+  row.scrollTo({left:offset,behavior:"instant"});
+  row.onscroll();
+  let dragged=false;
+  row.onpointerdown=e=>{
+    dragged=false;
+    if(e.pointerType!=="mouse"||e.button!==0)return;
+    const left=row.scrollLeft;
+    row.setPointerCapture(e.pointerId);
+    row.onpointermove=move=>{
+      const dx=e.clientX-move.clientX;
+      if(!dragged&&Math.abs(dx)<5)return;
+      dragged=true;
+      row.style.scrollSnapType="none";
+      row.scrollTo({left:left+dx,behavior:"instant"});
+    };
+  };
+  row.onlostpointercapture=()=>{
+    row.onpointermove=null;
+    row.style.scrollSnapType="";
+  };
+  row.onclick=e=>{if(dragged&&e.detail)e.stopPropagation()};
 }
 function forecast(){
   const {daily:d,current:c}=weather;
@@ -606,6 +637,11 @@ document.addEventListener("click",async e=>{
       try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen()}
       catch{notify("Use your browser’s full-screen control")}break;
     case "forecast":forecast();break;
+    case "earlierHours":case "laterHours":{
+      const row=$(".hourly");
+      row.scrollBy(d.act==="laterHours"?row.clientWidth:-row.clientWidth,0);
+      break;
+    }
     case "location":choosePlace();break;
     case "map":
       modal("Radar · "+state.place.name,radarView(true),"wide large-radar");
