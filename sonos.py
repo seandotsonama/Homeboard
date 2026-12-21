@@ -1,0 +1,432 @@
+import base64
+import json
+import os
+import re
+import secrets
+import socket
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.request import Request, urlopen
+from xml.etree import ElementTree as ET
+from xml.sax.saxutils import escape
+
+hosts = [h.strip() for h in os.getenv("SONOS_HOSTS", "").split(",") if h.strip()]
+rooms = {}
+commands = threading.Lock()
+account_lock = threading.Lock()
+account_file = Path("/data/music.json")
+accounts = json.loads(account_file.read_text()) if account_file.exists() else {}
+pending = {}
+artwork = {}
+spotify_token = {}
+sonos_login = "https://api.sonos.com/login/v3/oauth"
+services = {"AVTransport": "MediaRenderer/", "RenderingControl": "MediaRenderer/", "ContentDirectory": "MediaServer/"}
+failures = (OSError, ValueError, ET.ParseError, KeyError, IndexError)
+
+
+def discover():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(1)
+        sock.sendto(b'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\n'
+                    b'MX: 1\r\nST: urn:schemas-upnp-org:device:ZonePlayer:1\r\n\r\n', ("239.255.255.250", 1900))
+        until = time.monotonic() + 1
+        while time.monotonic() < until:
+            try:
+                reply, (host, _) = sock.recvfrom(8192)
+            except TimeoutError:
+                break
+            if b"ZonePlayer" in reply and host not in hosts:
+                hosts.append(host)
+
+
+def soap(host, service, action, **args):
+    url = f"http://{host}:1400/{services.get(service, '')}{service}/Control"
+    urn = "urn:schemas-upnp-org:service:" + service + ":1"
+    fields = "".join(f"<{key}>{escape(str(value))}</{key}>" for key, value in args.items())
+    body = ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+            's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+            f'<s:Body><u:{action} xmlns:u="{urn}">{fields}</u:{action}></s:Body></s:Envelope>')
+    request = Request(url, body.encode(), {"Content-Type": 'text/xml; charset="utf-8"', "SOAPACTION": f'"{urn}#{action}"'})
+    with urlopen(request, timeout=3) as response:
+        result = ET.fromstring(response.read(2000000))[0][0]
+    return {field.tag: field.text or "" for field in result}
+
+
+def topology(host):
+    try:
+        state = soap(host, "ZoneGroupTopology", "GetZoneGroupState")
+        for group in ET.fromstring(state["ZoneGroupState"]).iter("ZoneGroup"):
+            members = [node for node in group.findall("ZoneGroupMember") if node.get("Invisible") != "1"]
+            for node in members:
+                if urlsplit(node.get("Location")).hostname == host:
+                    return dict(id=node.attrib["UUID"], name=node.attrib["ZoneName"], group=group.attrib["Coordinator"],
+                                members=sorted(m.attrib["UUID"] for m in members), host=host, online=True)
+    except failures:
+        pass
+    if host in rooms:
+        return {**rooms[host], "online": False}
+
+
+def current_rooms():
+    if not hosts:
+        discover()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        current = [r for r in pool.map(topology, hosts) if r]
+    rooms.update({r["host"]: r for r in current})
+    return {r["id"]: r for r in current}
+
+
+def transport(room, action, **args):
+    return soap(room["host"], "AVTransport", action, InstanceID=0, **args)
+
+
+def seconds(stamp):
+    if not re.fullmatch(r"\d+:\d\d:\d\d", stamp):
+        return 0
+    h, m, s = map(int, stamp.split(":"))
+    return h * 3600 + m * 60 + s
+
+
+def cover(room, uri):
+    if uri.startswith("/getaa?"):
+        key = room["id"]
+        if artwork.get(key, (None,))[0] != uri:
+            artwork[key] = (uri, secrets.token_hex(8))
+        return "/api/music/art?" + urlencode({"room": key, "v": artwork[key][1]})
+    return uri if uri.startswith("https://") else ""
+
+
+def read_room(room):
+    info = {k: v for k, v in room.items() if k != "host"}
+    if not room["online"]:
+        return info
+    try:
+        for name in ("Volume", "Mute"):
+            value = soap(room["host"], "RenderingControl", "Get" + name, InstanceID=0, Channel="Master")
+            info[name.lower()] = int(value["Current" + name])
+        if room["id"] == room["group"]:
+            position = transport(room, "GetPositionInfo")
+            media = transport(room, "GetMediaInfo")
+            info["playing"] = transport(room, "GetTransportInfo")["CurrentTransportState"] in ("PLAYING", "TRANSITIONING")
+            info["actions"] = [a.strip() for a in transport(room, "GetCurrentTransportActions")["Actions"].split(",")]
+            info["loaded"] = bool(media["CurrentURI"])
+            info["duration"] = seconds(position["TrackDuration"])
+            info["elapsed"] = seconds(position["RelTime"])
+            for data in (position["TrackMetaData"], media["CurrentURIMetaData"]):
+                if not data.startswith("<"):
+                    continue
+                item = ET.fromstring(data)
+                info["title"] = info.get("title") or item.findtext(".//{*}title") or ""
+                info["artist"] = info.get("artist") or item.findtext(".//{*}creator") or item.findtext(".//{*}streamContent") or ""
+                info["album"] = info.get("album") or item.findtext(".//{*}album") or ""
+                info["art"] = info.get("art") or cover(room, item.findtext(".//{*}albumArtURI") or "")
+    except failures:
+        info["online"] = False
+    return info
+
+
+def browse(room, folder):
+    reply = soap(room["host"], "ContentDirectory", "Browse", ObjectID=folder, BrowseFlag="BrowseDirectChildren",
+                 Filter="*", StartingIndex=0, RequestedCount=200, SortCriteria="")
+    for item in ET.fromstring(reply["Result"]):
+        if item.findtext("{*}res"):
+            yield item
+
+
+def spotify_item(uri):
+    kind, key = uri.split(":")[1:]
+    prefix, code, media = {"track": ("", "00032020", "item.audioItem.musicTrack"),
+                           "album": ("x-rincon-cpcontainer:1004206c", "00040000", "container.album.musicAlbum"),
+                           "playlist": ("x-rincon-cpcontainer:1006206c", "1006206c", "container.playlistContainer")}[kind]
+    encoded = f"spotify%3a{kind}%3a{key}"
+    metadata = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
+                'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+                f'<item id="{code}{encoded}" parentID="-1" restricted="true"><dc:title/>'
+                f'<upnp:class>object.{media}</upnp:class><desc id="cdudn" nameSpace="urn:schemas-rinconnetworks-com:metadata-1-0/">'
+                'SA_RINCON3079_X_#Svc3079-0-Token</desc></item></DIDL-Lite>')
+    return prefix + encoded, metadata
+
+
+def start(room, key):
+    if re.fullmatch(r"spotify:(track|playlist|album):[a-zA-Z0-9]{22}", key):
+        uri, metadata = spotify_item(key)
+    elif key.startswith("radio:"):
+        station = next((s for s in stations() if s["id"] == key), None)
+        if not station:
+            raise ValueError()
+        with urlopen("https://api.somafm.com/" + key[6:] + ".pls", timeout=5) as response:
+            playlist = response.read(16000).decode()
+        stream = re.search(r"^File1=(https://[a-z0-9]+\.somafm\.com/[-a-z0-9]+)", playlist, re.M)
+        if not stream:
+            raise RuntimeError("This station has no available stream.")
+        metadata = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
+                    'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+                    '<item id="-1" parentID="-1" restricted="true">'
+                    f'<dc:title>{escape(station["title"])}</dc:title><dc:creator>SomaFM</dc:creator>'
+                    f'<upnp:albumArtURI>{escape(station["art"])}</upnp:albumArtURI>'
+                    '<upnp:class>object.item.audioItem.audioBroadcast</upnp:class></item></DIDL-Lite>')
+        transport(room, "SetAVTransportURI", CurrentURI=stream[1], CurrentURIMetaData=metadata)
+        return transport(room, "Play", Speed=1)
+    else:
+        folder, _, item_id = key.partition("|")
+        if folder not in ("FV:2", "SQ:", "A:TRACKS"):
+            raise ValueError()
+        item = next((item for item in browse(room, folder) if item.get("id") == item_id), None)
+        if item is None:
+            raise RuntimeError("This selection changed. Refresh the list and try again.")
+        uri = item.findtext("{*}res")
+        metadata = item.findtext("{*}resMD") or ""
+        if uri.startswith(("x-sonosapi-stream:", "x-sonosapi-radio:", "x-rincon-mp3radio:", "http:", "https:", "x-sonosapi-hls:")):
+            transport(room, "SetAVTransportURI", CurrentURI=uri, CurrentURIMetaData=metadata)
+            return transport(room, "Play", Speed=1)
+    try:
+        added = transport(room, "AddURIToQueue", EnqueuedURI=uri, EnqueuedURIMetaData=metadata,
+                          DesiredFirstTrackNumberEnqueued=0, EnqueueAsNext=1)
+    except HTTPError:
+        if key.startswith("spotify:"):
+            raise RuntimeError("Sonos couldn’t add this item. Check that Spotify is linked in the Sonos app.")
+        raise
+    transport(room, "SetAVTransportURI", CurrentURI="x-rincon-queue:" + room["id"] + "#0", CurrentURIMetaData="")
+    transport(room, "Seek", Unit="TRACK_NR", Target=added["FirstTrackNumberEnqueued"])
+    transport(room, "Play", Speed=1)
+
+
+def command(body):
+    available = current_rooms()
+    room = available.get(body.get("room"))
+    action, value = body.get("action"), body.get("value")
+    if not room or not room["online"]:
+        raise RuntimeError("That room is offline. Check the speaker and try again.")
+    if action in ("volume", "mute"):
+        if type(value) is not int or not 0 <= value <= (100 if action == "volume" else 1):
+            raise ValueError()
+        name = action.title()
+        return soap(room["host"], "RenderingControl", "Set" + name, InstanceID=0, Channel="Master",
+                    **{"Desired" + name: value})
+    if (room["members"] != body.get("members") or room["id"] != room["group"] or
+            not all(available.get(i, {}).get("online") and available[i]["group"] == room["id"] for i in room["members"])):
+        raise RuntimeError("The Sonos group changed. Check the rooms and try again.")
+    if action in ("join", "separate"):
+        other = available.get(value)
+        if not other or not other["online"] or other == room:
+            raise ValueError()
+        if action == "join" and len(room["members"]) == len(other["members"]) == 1:
+            return transport(other, "SetAVTransportURI", CurrentURI="x-rincon:" + room["id"], CurrentURIMetaData="")
+        if action == "separate" and len(room["members"]) == 2 and value in room["members"]:
+            return transport(other, "BecomeCoordinatorOfStandaloneGroup")
+        raise RuntimeError("The Sonos group changed. Check the rooms and try again.")
+    if action == "start" and isinstance(value, str):
+        return start(room, value)
+    if action in ("play", "pause", "previous", "next") and "sonos" in accounts:
+        return cloud_playback(room, action)
+    if action == "play":
+        return transport(room, "Play", Speed=1)
+    if action in ("pause", "stop", "previous", "next"):
+        return transport(room, action.title())
+    if action == "seek" and type(value) is int and 0 <= value < 86400:
+        return transport(room, "Seek", Unit="REL_TIME", Target=f"{value // 3600}:{value // 60 % 60:02}:{value % 60:02}")
+    raise ValueError()
+
+
+def read_json(request):
+    with urlopen(request, timeout=7) as response:
+        return json.loads(response.read(3000000) or b"{}")
+
+
+def save_accounts():
+    temp = account_file.with_suffix(".tmp")
+    with open(temp, "w", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
+        json.dump(accounts, file)
+    temp.replace(account_file)
+
+
+def token(provider, client, **fields):
+    url = sonos_login + "/access" if provider == "sonos" else "https://accounts.spotify.com/api/token"
+    auth = base64.b64encode(f"{client['key']}:{client['secret']}".encode()).decode()
+    result = read_json(Request(url, urlencode(fields).encode(), {"Authorization": "Basic " + auth}))
+    result["until"] = time.time() + int(result["expires_in"]) - 60
+    return result
+
+
+def cloud(client, path, post=False):
+    headers = {"Authorization": "Bearer " + client["access_token"], "X-Sonos-Api-Key": client["key"],
+               "Content-Type": "application/json"}
+    return read_json(Request("https://api.ws.sonos.com/control/api/v1/" + path, b"{}" if post else None, headers))
+
+
+def cloud_playback(room, action):
+    with account_lock:
+        client = accounts["sonos"]
+        if client["until"] <= time.time():
+            client.update(token("sonos", client, grant_type="refresh_token", refresh_token=client["refresh_token"]))
+            save_accounts()
+    groups = cloud(client, "households/" + quote(client["household"], safe="") + "/groups")["groups"]
+    group = next((g for g in groups if g["coordinatorId"] == room["id"] and sorted(g["playerIds"]) == room["members"]), None)
+    if not group:
+        raise RuntimeError("Sonos reports a different group. Refresh and check the rooms.")
+    method = {"next": "skipToNextTrack", "previous": "skipToPreviousTrack"}.get(action, action)
+    return cloud(client, "groups/" + quote(group["id"], safe="") + "/playback/" + method, True)
+
+
+def connect(body):
+    provider = body.get("provider")
+    if provider not in ("sonos", "spotify"):
+        raise ValueError()
+    if body.get("disconnect") is True:
+        accounts.pop(provider, None)
+        if provider == "sonos":
+            pending.clear()
+        else:
+            spotify_token.clear()
+        save_accounts()
+        return {}
+    if not all(isinstance(body.get(k), str) and body[k].strip() for k in ("key", "secret")):
+        raise ValueError()
+    client = {k: body[k].strip() for k in ("key", "secret")}
+    if provider == "spotify":
+        spotify_token.update(token("spotify", client, grant_type="client_credentials"))
+        accounts["spotify"] = client
+        save_accounts()
+        return {}
+    redirect = body.get("redirect", "")
+    parsed = urlsplit(redirect)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.path != "/api/music/callback"
+            or parsed.query or parsed.fragment):
+        raise RuntimeError("Enter the registered HTTPS address ending in /api/music/callback.")
+    nonce = secrets.token_urlsafe(32)
+    pending.clear()
+    pending[nonce] = dict(client, redirect=redirect, until=time.time() + 600)
+    return {"url": sonos_login + "?" + urlencode(dict(client_id=client["key"], state=nonce, redirect_uri=redirect,
+                                                      response_type="code", scope="playback-control-all"))}
+
+
+def callback(handler, args):
+    with account_lock:
+        nonce = args.get("state", [""])[0]
+        client = pending.get(nonce)
+        if not handler.valid_host() and (not client or handler.headers.get("Host") != urlsplit(client["redirect"]).netloc):
+            return handler.send_error(403)
+        pending.pop(nonce, None)
+        if not client or client["until"] < time.time() or not args.get("code"):
+            return handler.send_error(400, "Sign-in expired or cancelled. Return to Music to reconnect.")
+        try:
+            client.update(token("sonos", client, grant_type="authorization_code", code=args["code"][0],
+                                redirect_uri=client["redirect"]))
+            local_ids = set(current_rooms())
+            for home in cloud(client, "households")["households"]:
+                group_list = cloud(client, "households/" + quote(home["id"], safe="") + "/groups")
+                if any(p["id"] in local_ids for p in group_list["players"]):
+                    client["household"] = home["id"]
+                    accounts["sonos"] = client
+                    save_accounts()
+                    handler.send_response(200)
+                    handler.send_header("Content-Type", "text/plain; charset=utf-8")
+                    handler.end_headers()
+                    return handler.wfile.write(b"Sonos connected. Close this tab and return to Music.")
+            return handler.send_error(409, "This account does not include the local Sonos rooms.")
+        except failures:
+            return handler.send_error(502, "Could not verify the Sonos account. Return to Music and try again.")
+
+
+def search(query):
+    link = re.fullmatch(r"(?:https://open\.spotify\.com/(?:intl-[a-z]+/)?|spotify:)(track|album|playlist)[/:]([a-zA-Z0-9]{22})(?:\?.*)?", query)
+    if link:
+        kind, key = link.groups()
+        data = read_json("https://open.spotify.com/oembed?" + urlencode({"url": f"https://open.spotify.com/{kind}/{key}"}))
+        return [dict(id=f"spotify:{kind}:{key}", title=data["title"], artist="Spotify · " + kind.title(),
+                     art=data.get("thumbnail_url"))]
+    with account_lock:
+        if "spotify" not in accounts:
+            return []
+        if spotify_token.get("until", 0) <= time.time():
+            spotify_token.update(token("spotify", accounts["spotify"], grant_type="client_credentials"))
+        auth = spotify_token["access_token"]
+    url = "https://api.spotify.com/v1/search?" + urlencode(dict(q=query, type="track,album,playlist", market="US", limit=8))
+    results = read_json(Request(url, headers={"Authorization": "Bearer " + auth}))
+    items = []
+    for kind in ("tracks", "albums", "playlists"):
+        for item in results.get(kind, {}).get("items", []):
+            if not item:
+                continue
+            images = item.get("album", item).get("images") or []
+            artist = ", ".join(a["name"] for a in item.get("artists", []))
+            items.append(dict(id=item["uri"], title=item["name"], artist=artist or "Spotify playlist",
+                              art=images[0]["url"] if images else ""))
+    return items
+
+
+radio = []
+
+
+def stations():
+    if not radio:
+        channels = read_json("https://somafm.com/channels.json")["channels"]
+        radio[:] = [dict(id="radio:" + c["id"], title=c["title"], artist=c["genre"], art=c.get("largeimage", ""))
+                    for c in channels if re.fullmatch(r"[a-z0-9]+", c["id"])]
+    return radio
+
+
+def dispatch(h, route, body=None):
+    args = parse_qs(urlsplit(h.path).query)
+    local = h.server.server_port == 8788 and h.headers["Host"].split(":")[0] in ("127.0.0.1", "localhost")
+    try:
+        if body is not None:
+            if route == "connect":
+                if not local:
+                    return h.reply({"error": "Open Music on the host Mac to connect accounts."}, 403)
+                with account_lock:
+                    return h.reply(connect(body))
+            if route == "command":
+                with commands:
+                    command(body)
+                return h.reply({"ok": True})
+            return h.reply({"error": "Unknown music command."}, 404)
+        if route == "state":
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                players = list(pool.map(read_room, current_rooms().values()))
+            return h.reply(dict(rooms=players, local=local, sonos="sonos" in accounts, spotify="spotify" in accounts))
+        if route == "art":
+            key = args["room"][0]
+            uri, version = artwork[key]
+            room = next((r for r in rooms.copy().values() if r["id"] == key), None)
+            if not room or args["v"][0] != version:
+                return h.send_error(404)
+            with urlopen(f"http://{room['host']}:1400{uri}", timeout=4) as image:
+                mime = image.headers.get_content_type()
+                data = image.read(4000001)
+            if mime not in ("image/jpeg", "image/png", "image/webp") or len(data) > 4000000:
+                return h.send_error(404)
+            h.send_response(200)
+            h.send_header("Content-Type", mime)
+            h.send_header("Content-Length", str(len(data)))
+            h.end_headers()
+            return h.wfile.write(data)
+        if route == "search":
+            return h.reply(search(args["q"][0][:500]))
+        if route == "radio":
+            return h.reply(stations())
+        if route == "library":
+            room = next((r for r in current_rooms().values() if r["online"]), None)
+            if not room:
+                raise RuntimeError("Connect a Sonos room to browse your library.")
+            items = []
+            for folder in ("FV:2", "SQ:", "A:TRACKS"):
+                for item in browse(room, folder):
+                    items.append(dict(id=folder + "|" + item.attrib["id"], title=item.findtext("{*}title"),
+                                      artist=item.findtext("{*}creator") or item.findtext("{*}description") or "Sonos",
+                                      art=item.findtext("{*}albumArtURI") or ""))
+            return h.reply(items)
+        return h.reply({"error": "Unknown music request."}, 404)
+    except RuntimeError as error:
+        return h.reply({"error": str(error)}, 409)
+    except (TypeError, ValueError, KeyError, IndexError):
+        return h.reply({"error": "Check the music selection and try again."}, 400)
+    except (OSError, ET.ParseError):
+        message = {"connect": "Couldn’t connect. Check the app credentials and try again.",
+                   "radio": "Radio stations are unavailable right now.",
+                   "search": "Spotify couldn’t complete that search. Check the link or try again."}
+        return h.reply({"error": message.get(route, "Sonos didn’t respond. Check the selected room and source.")}, 503)

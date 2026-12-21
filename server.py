@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 import blink_cameras
+import sonos
 
 file = Path("/data/home.json")
 state_lock = threading.Lock()
@@ -105,12 +106,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://ichef.bbci.co.uk; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://ichef.bbci.co.uk https://i.scdn.co https://*.spotifycdn.com https://api.somafm.com https://somafm.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.send_header("Cache-Control", "private, max-age=86400" if self.path.endswith(".png") and not self.path.startswith("/api/") else "no-store")
         super().end_headers()
 
     def log_request(self, code="-", size="-"):
-        if not self.path.startswith("/api/blink/"):
+        if not self.path.startswith(("/api/blink/", "/api/music/")):
             super().log_request(code, size)
 
     def reply(self, data, status=200, cookie=None):
@@ -127,9 +128,13 @@ class Handler(SimpleHTTPRequestHandler):
         return self.headers.get("Host", "").split(":")[0] in {"127.0.0.1", "localhost", "100.84.124.11"}
 
     def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path == "/api/music/callback":
+            return sonos.callback(self, parse_qs(url.query))
         if not self.valid_host():
             return self.send_error(403)
-        url = urlsplit(self.path)
+        if url.path.startswith("/api/music/"):
+            return sonos.dispatch(self, url.path.removeprefix("/api/music/"))
         args = parse_qs(url.query)
         if url.path.startswith("/api/blink/"):
             return blink_cameras.dispatch(self, url.path)
@@ -172,10 +177,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        if (not self.valid_host() or not self.path.startswith("/api/blink/") or
+        if (not self.valid_host() or not self.path.startswith(("/api/blink/", "/api/music/")) or
                 self.headers.get("Origin") != "http://" + self.headers["Host"] or
                 self.headers.get_content_type() != "application/json"):
-            return self.reply({"error": "Open camera setup from Homeboard."}, 403)
+            return self.reply({"error": "Open this control from Homeboard."}, 403)
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 4096:
@@ -184,7 +189,9 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError()
         except ValueError:
-            return self.reply({"error": "Invalid camera request."}, 400)
+            return self.reply({"error": "Invalid Homeboard request."}, 400)
+        if self.path.startswith("/api/music/"):
+            return sonos.dispatch(self, self.path.removeprefix("/api/music/"), body)
         blink_cameras.dispatch(self, self.path, body)
 
     def do_PUT(self):
