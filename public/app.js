@@ -12,9 +12,14 @@ const widgets = {
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
   calendar:["Calendar","calendar","Browse the days of each month"]
 };
+const pages={
+  home:["Home","home"],calendar:widgets.calendar,weather:["Weather","weather"],radar:widgets.radar,
+  cameras:["Cameras","camera"],notes:widgets.notes,news:["News","news"],settings:["Settings","gear"]
+};
 const paths = {
   menu:'<path d="M3 5.5h18M3 12h18M3 18.5h18"/>',
   home:'<path d="m2.5 10.5 8.2-7.1a2 2 0 0 1 2.6 0l8.2 7.1M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9"/>',
+  gear:'<path d="M10 2h4l.6 2.7 2 .9 2.4-1.3 2.7 3-1.5 2.3.6 2 2.2 1-.9 3.9-2.7.1-1.4 1.7.4 2.5-3.6 1.7-1.7-2h-2.2l-1.7 2-3.6-1.7.4-2.5-1.4-1.7-2.7-.1L1 12.6l2.2-1 .6-2-1.5-2.3 2.7-3 2.4 1.3 2-.9Z"/><circle cx="12" cy="12" r="3.5"/>',
   weather:'<circle cx="15.5" cy="8.5" r="4"/><path d="M15.5 1v1M8 8.5h1m13 0h1M10.2 3.2l.7.7m9.2 9.2.7.7m0-10.6-.7.7"/><path fill="var(--panel)" d="M5.5 21a3.5 3.5 0 0 1-.2-7 5 5 0 0 1 9.8.7 3.2 3.2 0 1 1 .4 6.3Z"/>',
   moon:'<path d="M20.5 14.1A9 9 0 0 1 9.9 3.5a9 9 0 1 0 10.6 10.6Z"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
@@ -76,6 +81,12 @@ function appearance(){
   full.title=document.fullscreenElement?"Exit full screen":"Full screen";
   full.setAttribute("aria-label",full.title);
   full.hidden=!document.fullscreenEnabled;
+  if($("#settings")){
+    $("#settings [data-act=theme]").setAttribute("aria-pressed",dark);
+    const toggle=$("#settings [data-act=fullscreen]");
+    toggle.hidden=full.hidden;
+    toggle.setAttribute("aria-pressed",!!document.fullscreenElement);
+  }
 }
 function notify(message){
   $("#toast").textContent=message;
@@ -91,8 +102,6 @@ function modal(title,body,kind=""){
   $("[autofocus]",panel)?.focus();
 }
 function openMenu(){
-  const pages={home:["Home","home"],calendar:widgets.calendar,weather:["Weather","weather"],radar:widgets.radar,
-    cameras:["Cameras","camera"],notes:widgets.notes,news:["News","news"]};
   const active=board.dataset.view||"home";
   modal("Homeboard",`<nav aria-label="Main">${Object.entries(pages).map(([key,[label,glyph]])=>
     `<button data-page="${key}" ${key===active?'aria-current="page"':""}>${icon(glyph)}${label}</button>`).join("")}</nav>`,"drawer");
@@ -346,10 +355,12 @@ function elapsed(t){
   if(seconds<86400)return Math.floor(seconds/3600)+" hr ago";
   return fmt(new Date(t*1000),{month:"short",day:"numeric"});
 }
+function topicSelector(){
+  return `<label class="select"><select aria-label="News topic" style="--select-width:${Math.max(6,state.topic.length*.61+3.5)}em">${topics.map(t=>`<option ${state.topic===t?"selected":""}>${t}</option>`).join("")}</select>${icon("down")}</label>`;
+}
 function renderNews(){
-  const selector=`<label class="select"><select aria-label="News topic" style="--select-width:${Math.max(6,state.topic.length*.61+3.5)}em">${topics.map(t=>`<option ${state.topic===t?"selected":""}>${t}</option>`).join("")}</select>${icon("down")}</label>`;
   const list=stories.map((story,i)=>`<button data-story="${i}" class="story"><span class="story-image">${icon("news")}${story.image?`<img alt="" loading="lazy" src="${safe(story.image)}">`:""}</span><span class="story-text"><b>${safe(story.title)}</b><small><span>BBC News</span> · ${elapsed(story.published)}</small></span></button>`).join("");
-  updateWidget("news",titleBar("news",selector)+(list?`<div class="stories scroll">${list}</div>`:'<div class="empty">Loading headlines…</div>'));
+  updateWidget("news",titleBar("news",topicSelector())+(list?`<div class="stories scroll">${list}</div>`:'<div class="empty">Loading headlines…</div>'));
 }
 function readStory(i){
   const s=stories[i];
@@ -358,11 +369,12 @@ function readStory(i){
 }
 document.addEventListener("error",e=>{if(e.target.matches?.(".story-image img"))e.target.remove()},true);
 document.addEventListener("change",async e=>{
-  if(e.target.matches("#news select")){
+  if(e.target.matches("#news select,#settings select")){
     const topic=e.target.value;
     if(screenOnly)state.topic=topic;
     else if(!await save({topic})){e.target.value=state.topic;return}
-    stories=[];renderNews();loadNews();
+    stories=[];
+    if($("#news")){renderNews();loadNews()}
   }
 });
 const blinkRequest = (route,body={}) => request("blink/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -630,9 +642,32 @@ function controls(){
   $("#hint").textContent=picked?`Select another card to swap with ${widgets[picked][0]}.`:hint;
   $$(".widget").forEach(w=>w.classList.toggle("picked",w.id===picked));
 }
+function renderSettings(){
+  board.innerHTML=`<div id="settings" class="scroll">
+    <h1>${icon("gear")}Settings</h1>
+    <h2>This screen</h2>
+    <section>
+      <button data-act="theme">${icon("moon")}Dark mode<span class="switch"></span></button>
+      <button data-act="fullscreen">${icon("full")}Full screen<span class="switch"></span></button>
+    </section>
+    ${screenOnly?"":`<h2>Shared across screens</h2>
+    <section>
+      <button data-act="edit">${icon("layout")}Home layout${icon("next")}</button>
+      <button data-act="location">${icon("location")}Weather location<small>${safe(state.place.name)}</small>${icon("next")}</button>
+      <div>${icon("news")}News topic${topicSelector()}</div>
+      ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
+    </section>`}
+  </div>`;
+  appearance();
+}
 function renderBoard(){
   mapWatch.disconnect();
   const view=board.dataset.view;
+  $("#normal [data-page=home]").hidden=!view;
+  $('#normal [data-act="edit"]').hidden=!!view;
+  document.title=view?pages[view][0]+" · Homeboard":"Homeboard";
+  board.setAttribute("aria-label",view?pages[view][0]:"Home dashboard");
+  if(view==="settings")return renderSettings();
   const rows=view?[[[view,12]]]:(draft||state.layout).rows;
   picked=null;
   board.innerHTML=rows.map((row,r)=>`<section class="row" aria-label="Row ${r+1}">${row.map(([id,w],i)=>{
@@ -655,6 +690,7 @@ function renderBoard(){
 }
 function startEdit(){
   stopRadar();
+  delete board.dataset.view;
   draft=structuredClone(state.layout);past=[];future=[];
   renderBoard();
   if(location.pathname!=="/editor")history.replaceState(null,"","/editor");
@@ -798,12 +834,7 @@ document.addEventListener("click",async e=>{
     panel.close();
     if(d.page===(board.dataset.view||"home"))return;
     stopRadar();
-    const home=d.page==="home";
-    if(home)delete board.dataset.view;else board.dataset.view=d.page;
-    $("#normal [data-page=home]").hidden=home;
-    $('[data-act="edit"]').hidden=!home;
-    document.title=home?"Homeboard":widgets[d.page][0]+" · Homeboard";
-    board.setAttribute("aria-label",home?"Home dashboard":widgets[d.page][0]);
+    if(d.page==="home")delete board.dataset.view;else board.dataset.view=d.page;
     renderBoard();refresh();loadBlink();
     window.scrollTo(0,0);
     $('[data-act="menu"]').focus({preventScroll:true});
