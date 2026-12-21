@@ -1,0 +1,27 @@
+name: homeboard
+services:
+  dashboard:
+    build: .
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8787:8787"
+      - "100.84.124.11:8787:8787"
+    volumes:
+      - home-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/api/state',timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+    logging:
+      options:
+        max-size: 5m
+        max-file: "2"
+volumes:
+  home-data:

@@ -1,0 +1,195 @@
+import json
+import threading
+import time
+from email.utils import parsedate_to_datetime
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import Request, urlopen
+from xml.etree import ElementTree
+
+file = Path("/data/home.json")
+state_lock = threading.Lock()
+initial = {
+    "revision": 0,
+    "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["news", 6], ["cameras", 6]]], "split": 50},
+    "place": {"name": "Bradenton, FL", "lat": 27.49893, "lon": -82.57482},
+    "topic": "U.S.",
+    "notes": [
+        {"title": "Dinner on the patio", "text": "Friday at 6. Pick up limes on the way home.", "color": "yellow", "pinned": True},
+        {"title": "Pool service", "text": "Leave the side gate unlocked Thursday morning.", "color": "mint", "pinned": False},
+        {"title": "Grocery run", "text": "Coffee beans, sourdough, eggs and olive oil.", "color": "blue", "pinned": False},
+    ]
+}
+state = json.loads(file.read_text()) if file.exists() else initial
+feeds = {"U.S.": "world/us_and_canada", "World": "world", "Business": "business", "Technology": "technology", "Science": "science_and_environment"}
+cache = {}
+cache_lock = threading.Lock()
+
+
+def fetch(url, ttl, xml=False):
+    with cache_lock:
+        entry = cache.get(url)
+    if entry and time.monotonic() - entry[0] < ttl:
+        return entry[1]
+    request = Request(url, headers={"User-Agent": "Homeboard/1.0 (personal home dashboard)"})
+    with urlopen(request, timeout=9) as response:
+        raw = response.read(2000000)
+    data = ElementTree.fromstring(raw) if xml else json.loads(raw)
+    with cache_lock:
+        if len(cache) >= 80:
+            cache.pop(next(iter(cache)))
+        cache[url] = (time.monotonic(), data)
+    return data
+
+
+def headlines(topic):
+    feed = fetch(f"https://feeds.bbci.co.uk/news/{feeds[topic]}/rss.xml", 600, xml=True)
+    stories = []
+    for item in feed.findall("channel/item")[:15]:
+        photo = item.find("{http://search.yahoo.com/mrss/}thumbnail")
+        src = photo.get("url", "") if photo is not None else ""
+        link = item.findtext("link", "")
+        if not link.startswith(("https://www.bbc.co.uk/", "https://www.bbc.com/")):
+            continue
+        stories.append({"title": item.findtext("title"), "summary": item.findtext("description", ""),
+                        "published": parsedate_to_datetime(item.findtext("pubDate")).timestamp(),
+                        "link": link, "image": src if src.startswith("https://ichef.bbci.co.uk/") else ""})
+    return stories
+
+
+def valid_place(place):
+    return (isinstance(place["name"], str) and 0 < len(place["name"]) <= 110 and
+            -85 <= place["lat"] <= 85 and -180 <= place["lon"] <= 180)
+
+
+def valid_changes(changes):
+    if not isinstance(changes, dict) or not changes or changes.keys() - {"notes", "layout", "place", "topic"}:
+        return False
+    if "place" in changes and not valid_place(changes["place"]):
+        return False
+    if "topic" in changes and changes["topic"] not in feeds:
+        return False
+    if "notes" in changes:
+        notes = changes["notes"]
+        if not isinstance(notes, list) or len(notes) > 100:
+            return False
+        for note in notes:
+            if not (isinstance(note["title"], str) and 1 <= len(note["title"].strip()) <= 65 and
+                    isinstance(note["text"], str) and len(note["text"]) <= 1000 and
+                    note["color"] in ("yellow", "mint", "blue", "rose", "lilac") and isinstance(note["pinned"], bool)):
+                return False
+    if "layout" in changes:
+        layout = changes["layout"]
+        rows = layout["rows"]
+        if not 32 <= layout["split"] <= 68 or not 1 <= len(rows) <= 2:
+            return False
+        seen = set()
+        for row in rows:
+            if not 1 <= len(row) <= 3 or abs(sum(w for _, w in row) - 12) > .01:
+                return False
+            for key, width in row:
+                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar") or not 3 <= width <= 12:
+                    return False
+                seen.add(key)
+    return True
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args):
+        super().__init__(*args, directory="public")
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://ichef.bbci.co.uk; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Cache-Control", "private, max-age=86400" if self.path.endswith(".png") else "no-store")
+        super().end_headers()
+
+    def reply(self, data, status=200):
+        body = json.dumps(data, allow_nan=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def valid_host(self):
+        return self.headers.get("Host", "").split(":")[0] in {"127.0.0.1", "localhost", "100.84.124.11"}
+
+    def do_GET(self):
+        if not self.valid_host():
+            return self.send_error(403)
+        url = urlsplit(self.path)
+        args = parse_qs(url.query)
+        if url.path in ("/", "/editor", "/display"):
+            self.path = "/index.html"
+            return super().do_GET()
+        if url.path == "/api/state":
+            return self.reply(state)
+        if not url.path.startswith("/api/"):
+            return super().do_GET()
+        try:
+            if url.path == "/api/places":
+                name = args.get("q", [""])[0].strip()[:70]
+                if len(name) < 2:
+                    return self.reply([])
+                query = urlencode({"name": name, "count": 7, "language": "en"})
+                body = fetch("https://geocoding-api.open-meteo.com/v1/search?" + query, 3600)
+                places = [{"name": ", ".join(dict.fromkeys(filter(None, [r["name"], r.get("admin1"), r.get("country_code")]))),
+                           "lat": r["latitude"], "lon": r["longitude"]} for r in body.get("results", [])]
+                return self.reply([place for place in places if valid_place(place)])
+            if url.path == "/api/weather":
+                where = state["place"]
+                query = urlencode({"latitude": where["lat"], "longitude": where["lon"],
+                    "current": "temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m",
+                    "daily": "temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max,sunrise,sunset",
+                    "hourly": "temperature_2m,weather_code,is_day,precipitation_probability",
+                    "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": 7})
+                return self.reply(fetch("https://api.open-meteo.com/v1/forecast?" + query, 600))
+            if url.path == "/api/news":
+                topic = args.get("topic", [state["topic"]])[0]
+                if topic not in feeds:
+                    return self.send_error(400)
+                return self.reply(headlines(topic))
+            if url.path == "/api/radar":
+                body = fetch("https://api.rainviewer.com/public/weather-maps.json", 300)
+                return self.reply(body["radar"]["past"][-13:])
+        except (OSError, ValueError, KeyError, ElementTree.ParseError) as reason:
+            print("Feed error", url.path, str(reason))
+            return self.reply({"error": "This feed is unavailable. Try again shortly."}, 503)
+        self.send_error(404)
+
+    def do_PUT(self):
+        global state
+        if not self.valid_host() or self.path != "/api/state" or self.headers.get("Origin") != "http://" + self.headers["Host"]:
+            return self.send_error(403)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size < 512000:
+                return self.send_error(413)
+            payload = json.loads(self.rfile.read(size))
+            changes = payload["changes"]
+            if not valid_changes(changes):
+                raise ValueError()
+            with state_lock:
+                revision = payload["revision"]
+                versions = state.get("versions", {key: state["revision"] for key in initial if state[key] != initial[key]})
+                if not isinstance(revision, int) or not 0 <= revision <= state["revision"]:
+                    raise ValueError()
+                if any(versions.get(key, 0) > revision and changes[key] != state[key] for key in changes):
+                    return self.reply({"error": "Another screen edited this item. Reload to see its latest version."}, 409)
+                number = state["revision"] + 1
+                updated = {**state, **changes, "revision": number,
+                           "versions": {**versions, **dict.fromkeys(changes, number)}}
+                temp = file.with_suffix(".tmp")
+                temp.write_text(json.dumps(updated, allow_nan=False))
+                temp.replace(file)
+                state = updated
+                self.reply(updated)
+        except (TypeError, AttributeError, ValueError, KeyError):
+            self.reply({"error": "Check the entry and try saving again."}, 400)
+        except OSError:
+            self.reply({"error": "Could not save to the Docker volume."}, 500)
+
+
+ThreadingHTTPServer(("0.0.0.0", 8787), Handler).serve_forever()
