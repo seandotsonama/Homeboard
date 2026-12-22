@@ -8,6 +8,7 @@ const widgets = {
   weather:["Weather","cloud","Current conditions and hourly forecast"],
   radar:["Radar","radar","Local precipitation and playback"],
   notes:["Notes","note","Shared, editable sticky notes"],
+  lights:["Lights","bulb","See and switch household lights"],
   timer:["Timer","timer","Two countdowns or alarms on this screen"],
   news:["Top stories","news","Headlines by topic from BBC News"],
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
@@ -16,9 +17,11 @@ const widgets = {
 };
 const pages={
   home:["Home","home"],calendar:widgets.calendar,music:["Music","music"],weather:["Weather","weather"],radar:widgets.radar,
-  cameras:["Cameras","camera"],notes:widgets.notes,timer:widgets.timer,news:["News","news"],settings:["Settings","gear"]
+  cameras:["Cameras","camera"],lights:widgets.lights,notes:widgets.notes,timer:widgets.timer,news:["News","news"],settings:["Settings","gear"]
 };
+const linkedPages=["music","calendar","lights"];
 const paths = {
+  bulb:'<path d="M9 17c0-3.5-4-4.2-4-9a7 7 0 0 1 14 0c0 4.8-4 5.5-4 9Z"/><path d="M9.5 20h5m-4 2.5h3"/>',
   people:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 4 5v1"/>',
   music:'<path d="M9 18V5l12-3v13M9 9l12-3"/><ellipse cx="5.5" cy="18.5" rx="3.5" ry="2.5"/><ellipse cx="17.5" cy="15.5" rx="3.5" ry="2.5"/>',
   menu:'<path d="M3 5.5h18M3 12h18M3 18.5h18"/>',
@@ -455,7 +458,7 @@ function toggleRadar(){
   radarTimer=setInterval(next,920);next();
 }
 document.addEventListener("input",e=>{
-  if(e.target.matches(".track")){frameIndex=Number(e.target.value);stopRadar()}
+  if(e.target.matches(".radar-range .track")){frameIndex=Number(e.target.value);stopRadar()}
 });
 
 function renderNotes(){
@@ -762,6 +765,74 @@ function memberTag(member,compact=false){
 }
 function memberLabels(members){
   return members.map(member=>`<div role="listitem" ${memberStyle(member)}>${memberTag(member,true)}<span>${safe(member.name)}</span></div>`).join("");
+}
+let lightStates, lightRead=0;
+const switching=new Set();
+function renderLights(){
+  const list=$("#lights .light-list");
+  if(!list)return;
+  const count=$("#lights .light-count");
+  if(!lightStates?.length){
+    count.textContent="";
+    const message=lightStates===undefined?"Checking lights…":lightStates===null?"Can’t reach lights. Retrying…":"No lights configured";
+    list.innerHTML=`<div class="empty">${message}</div>`;
+    return;
+  }
+  const online=lightStates.filter(light=>light.on!==null);
+  count.textContent=online.length===lightStates.length?`${online.filter(light=>light.on).length} of ${online.length} on`:
+    `${lightStates.length-online.length} offline`;
+  if(list.children.length!==lightStates.length||lightStates.some((light,i)=>list.children[i].dataset.name!==light.name)){
+    list.style.setProperty("--light-rows",Math.ceil(lightStates.length/2));
+    list.innerHTML=lightStates.map(({name})=>`<div class="light-row" data-name="${safe(name)}">
+      <span class="light-icon">${icon("bulb")}</span><span class="light-name">${safe(name)}</span>
+      <button data-light="${safe(name)}"><span></span><span class="switch"></span></button>
+    </div>`).join("");
+  }
+  lightStates.forEach(({name,on},i)=>{
+    const row=list.children[i],button=$("button",row),busy=switching.has(name);
+    row.classList.toggle("lit",on===true);
+    button.disabled=on===null;
+    button.setAttribute("aria-label",on===null?`${name}, offline`:name);
+    if(on===null){
+      button.removeAttribute("role");
+      button.removeAttribute("aria-checked");
+    }else{
+      button.setAttribute("role","switch");
+      button.setAttribute("aria-checked",on);
+    }
+    button.setAttribute("aria-busy",busy);
+    button.firstElementChild.textContent=busy?"…":on===null?"Offline":on?"On":"Off";
+    button.lastElementChild.hidden=on===null;
+  });
+}
+async function loadLights(){
+  if(!$("#lights")||document.hidden||switching.size)return;
+  const read=++lightRead;
+  let rows;
+  try{rows=await request("lights")}
+  catch{rows=lightStates?.map(light=>({...light,on:null}))||null}
+  if(read!==lightRead)return;
+  lightStates=rows;
+  renderLights();
+}
+async function switchLight(name){
+  const light=lightStates.find(item=>item.name===name);
+  if(draft||switching.has(name)||light.on===null)return;
+  lightRead++;
+  switching.add(name);
+  renderLights();
+  try{
+    const result=await request("lights",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name,on:!light.on})});
+    light.on=result.on;
+  }catch{
+    light.on=null;
+    notify(`Couldn’t confirm ${name}. Checking again…`);
+  }finally{
+    switching.delete(name);
+    renderLights();
+    if(light.on===null)loadLights();
+  }
 }
 let upcomingData, upcomingRefresh;
 function renderUpcoming(){
@@ -1190,22 +1261,23 @@ async function calendarSetup(result){
 const timerAlert=$("#timer-alert"), enableSound=$("#timer-enable");
 const timers=[null,null];
 const ringLimit=3*60*1000;
+const marimbaStart=3.52;
 const numberOffsets=[
-  0,0.61,1.21,1.85,2.45,3.08,3.66,4.36,4.92,5.57,6.21,6.99,7.65,
-  8.54,9.42,10.32,11.25,12.23,12.96,13.8,14.48,15.36,16.23,17.1,18.01,18.91,
-  19.81,20.73,21.55,22.36,23.03,23.96,24.88,25.83,26.74,27.7,28.64,29.56,30.42,
-  31.38,32.05,33.06,33.99,34.94,35.89,36.84,37.78,38.72,39.59,40.51,41.17,42.04,
-  42.99,43.97,44.9,45.83,46.77,47.75,48.61,49.5,50.24,51.17,52.13,53.09,54.05,
-  54.98,55.97,56.96,57.86,58.78,59.55,60.52,61.48,62.46,63.46,64.48,65.51,66.55,
-  67.48,68.42,69.05,69.98,70.87,71.8,72.69,73.59,74.5,75.42,76.23,77.12,77.86,
-  78.79,79.73,80.68,81.62,82.57,83.57,84.57,85.45,86.38
+  0,0.43,0.96,1.48,2.23,2.78,3.37,3.87,4.31,4.83,5.34,5.87,6.3,
+  6.86,7.57,8.24,9.0,9.71,10.38,10.98,11.5,12.21,12.95,13.74,14.61,15.42,
+  16.31,17.1,17.76,18.58,19.08,19.82,20.51,21.24,22.06,22.89,23.85,24.61,25.25,
+  25.9,26.54,27.3,28.05,28.8,29.69,30.5,31.38,32.14,32.83,33.57,34.06,34.78,
+  35.5,36.25,37.13,37.98,38.89,39.66,40.28,41.0,41.62,42.51,43.4,44.28,45.28,
+  46.28,47.32,48.26,49.03,49.97,50.55,51.4,52.33,53.17,54.12,55.17,56.2,57.08,
+  57.85,58.72,59.3,60.01,60.74,61.44,62.32,63.14,64.01,64.75,65.46,66.2,66.74,
+  67.49,68.21,69.01,69.83,70.67,71.6,72.47,73.15,73.95
 ];
-const presetClips={1:[86.38,88.45],5:[88.45,90.63],10:[90.63,92.69],15:[92.69,94.93],30:[94.93,97.11]};
-const hourClips={one:[97.11,97.78],many:[97.78,98.55],last:[99.99,101.77]};
-const minuteClips={one:[98.55,99.24],many:[99.24,99.99],last:[101.77,103.51]};
-const secondClips={last:[103.51,105.29]};
+const presetClips={1:[73.95,75.74],5:[75.74,78.39],10:[78.39,80.54],15:[80.54,82.9],30:[82.9,85.01]};
+const hourClips={one:[85.01,85.68],many:[85.68,86.28],last:[87.47,89.09]};
+const minuteClips={one:[86.28,86.69],many:[86.69,87.47],last:[89.09,90.63]};
+const secondClips={last:[90.63,92.82]};
 const announcements=new Map();
-let nextTimer, timerTick, audio, chime, chimeLoading, ringing, ringTime, soundTest, voice;
+let nextTimer, timerTick, audio, chime, chimeLoading, ringing, soundTest, voice;
 const digits=n=>String(n).padStart(2,"0");
 const alarmDay=date=>date.toDateString()===new Date().toDateString()?"Today":"Tomorrow";
 function timerText(ms){
@@ -1240,7 +1312,7 @@ async function announceTimer(timer){
     voice=null;
     return notify("Timer started. Voice unavailable.");
   }
-  if(!timers.includes(timer)||timer.end<=Date.now()||audio.state!=="running")return;
+  if(!timers.includes(timer)||timer.end<=Date.now()||timerAlert.open||audio.state!=="running")return;
   const preset=presetClips[timer.duration/60000];
   const parts=[];
   if(preset)parts.push(preset);
@@ -1266,24 +1338,30 @@ async function announceTimer(timer){
   announcements.set(timer,{sources,until:startAt+.15});
   sources.at(-1).onended=()=>announcements.delete(timer);
 }
-function playChime(repeat,start=0){
+function playChime(repeat,start=0,offset=0){
   const source=audio.createBufferSource();
   source.buffer=chime;source.loop=repeat;
+  source.loopStart=marimbaStart;
+  source.loopEnd=chime.duration;
   source.connect(audio.destination);
-  source.start(Math.max(0,start));
+  source.start(Math.max(0,start),offset);
   if(repeat)source.stop(start+ringLimit/1000);
   return source;
 }
 function syncSound(alarm,now){
   const ready=audio?.state==="running"&&chime;
   const target=alarm&&ready?audio.currentTime+(alarm.end-now)/1000:null;
-  if(ringing&&(target===null||Math.abs(target-ringTime)>.25)){
-    ringing.stop();
+  if(ringing&&(target===null||ringing.timer!==alarm||Math.abs(target-ringing.time)>.25)){
+    ringing.source.stop();
     ringing=null;
   }
   if(target!==null&&!ringing){
-    ringTime=target;
-    ringing=playChime(true,target);
+    const offset=clamp((now-(alarm.alertedAt??now))/1000,0,marimbaStart);
+    ringing={timer:alarm,time:target,source:playChime(true,target,offset)};
+  }
+  if(target!==null&&alarm.end<=now&&!alarm.alertedAt){
+    alarm.alertedAt=now;
+    sessionStorage.setItem("homeboard-timer",JSON.stringify(timers));
   }
   enableSound.hidden=!alarm||timerAlert.open||(audio?.state==="running"&&!!chimeLoading);
   if(timerAlert.open){
@@ -1306,11 +1384,6 @@ function addTimer({duration,end}){
 function updateTimers(){
   if(timers.some(Boolean))sessionStorage.setItem("homeboard-timer",JSON.stringify(timers));
   else sessionStorage.removeItem("homeboard-timer");
-  for(const [timer,{sources}] of announcements){
-    if(timers.includes(timer))continue;
-    for(const source of sources)source.stop();
-    announcements.delete(timer);
-  }
   if(timers.some(t=>t?.end)){
     try{prepareSound()}catch{notify("Sound is unavailable on this screen")}
   }
@@ -1324,6 +1397,11 @@ function tickTimer(){
   const alarm=pending.find(t=>t.end+ringLimit>now);
   nextTimer=pending[0];
   if(nextTimer?.end+ringLimit<=now&&pending[1]?.end<=now)nextTimer=pending[1];
+  for(const [timer,{sources}] of announcements){
+    if(timers.includes(timer)&&nextTimer.end>now)continue;
+    for(const source of sources)source.stop();
+    announcements.delete(timer);
+  }
   if(nextTimer?.end<=now){
     $("#timer-message").textContent=nextTimer.duration?"Time’s up":shortTime(new Date(nextTimer.end));
     if(!timerAlert.open){
@@ -1485,7 +1563,7 @@ function timerPopup(){
       if(!chime){status.textContent="Marimba unavailable. Try again.";return}
       soundTest?.stop();
       const test=soundTest=playChime(false);
-      status.textContent="Listen for Marimba.";
+      status.textContent="Listen for HAL, then Marimba.";
       test.onended=()=>{if(soundTest===test)status.textContent="Keep Homeboard open on this screen."};
     }catch{status.textContent="Sound is unavailable on this screen."}
   };
@@ -1568,13 +1646,18 @@ function controls(){
   $$(".widget").forEach(w=>w.classList.toggle("picked",w.id===picked));
 }
 function renderSettings(){
+  const onFrame=screenOnly&&(window.fully||typeof FullyKiosk!=="undefined");
   board.innerHTML=`<div id="settings" class="scroll">
     <h1>${icon("gear")}Settings</h1>
     <h2>This screen</h2>
     <section>
       <button data-act="theme">${icon("moon")}Dark mode<span class="switch"></span></button>
+      ${onFrame?`<label id="frame-volume">${icon("speaker")}Volume
+        <input type="range" class="track" aria-label="Volume" min="0" value="0" disabled><output>…</output></label>`:""}
       <button data-act="fullscreen">${icon("full")}Full screen<span class="switch"></span></button>
-      ${screenOnly&&(window.fully||typeof FullyKiosk!=="undefined")?`<button data-act="browserSettings">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>`:""}
+      ${onFrame?`
+        <button data-act="browserSettings">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>
+        <button data-act="androidSettings">${icon("gear")}<span>Android settings</span>${icon("next")}</button>`:""}
     </section>
     ${screenOnly?"":`<h2>Shared across screens</h2>
     <section>
@@ -1586,7 +1669,36 @@ function renderSettings(){
       ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
     </section>`}
   </div>`;
+  if(onFrame)frameVolume();
   appearance();
+}
+function frameVolume(){
+  const row=$("#frame-volume"),slider=$("input",row),output=$("output",row);
+  function showLevel(){
+    const percent=Math.round(slider.valueAsNumber*100/Number(slider.max))+"%";
+    slider.style.setProperty("--pct",percent);
+    slider.setAttribute("aria-valuetext",percent);
+    output.textContent=percent;
+  }
+  async function update(level){
+    slider.disabled=true;
+    slider.id="frame-volume-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
+    try{
+      const actual=await request("frame-volume",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({id:slider.id,level})});
+      slider.max=actual.max;
+      slider.value=actual.level;
+      showLevel();
+      slider.disabled=false;
+    }catch{
+      slider.hidden=true;
+      output.textContent="Unavailable";
+      if(row.isConnected&&level!==undefined)notify("Couldn’t confirm the volume. Reopen Settings to check it.");
+    }finally{slider.removeAttribute("id")}
+  }
+  slider.oninput=showLevel;
+  slider.onchange=()=>update(slider.valueAsNumber);
+  update();
 }
 function renderBoard(){
   mapWatch.disconnect();
@@ -1619,6 +1731,13 @@ function renderBoard(){
   if(!view)applySizes();
   controls();
   renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();renderTimer();
+  if($("#lights")){
+    const expand=view?"":icon("next")+'<button class="open-lights" data-page="lights" aria-label="Open all lights"></button>';
+    updateWidget("lights",titleBar("lights",`<div class="pair"><span class="light-count"></span>${expand}</div>`)+
+      '<div class="light-list scroll"></div>');
+    renderLights();
+    if(draft&&!lightStates)loadLights();
+  }
   if($("#upcoming")){
     updateWidget("upcoming",titleBar("upcoming",icon("next")+
       '<button class="open-calendar" data-page="calendar" aria-label="Open full calendar"></button>')+
@@ -1785,8 +1904,8 @@ function openPage(page){
   panel.close();
   if(page===(board.dataset.view||"home"))return;
   stopRadar();
-  if(page==="music"||page==="calendar")history.replaceState(null,"",location.pathname+"#"+page);
-  else if(location.hash==="#music"||location.hash==="#calendar")history.replaceState(null,"",location.pathname);
+  if(linkedPages.includes(page))history.replaceState(null,"",location.pathname+"#"+page);
+  else if(linkedPages.includes(location.hash.slice(1)))history.replaceState(null,"",location.pathname);
   if(page==="home")delete board.dataset.view;else board.dataset.view=page;
   renderBoard();refresh();loadBlink();
   window.scrollTo(0,0);
@@ -1794,8 +1913,8 @@ function openPage(page){
 }
 window.addEventListener("hashchange",()=>{
   if(!state||draft||!["/","/display"].includes(location.pathname))return;
-  if(location.hash==="#music"||location.hash==="#calendar")openPage(location.hash.slice(1));
-  else if(board.dataset.view==="music"||board.dataset.view==="calendar")openPage("home");
+  if(linkedPages.includes(location.hash.slice(1)))openPage(location.hash.slice(1));
+  else if(linkedPages.includes(board.dataset.view))openPage("home");
 });
 document.addEventListener("click",async e=>{
   if(e.target.inputMode!=="none")$("#keyboard")?.remove();
@@ -1814,6 +1933,7 @@ document.addEventListener("click",async e=>{
     return updateTimers();
   }
   if(d.page)return openPage(d.page);
+  if(d.light)return switchLight(d.light);
   if(d.pick){
     if(picked&&picked!==d.pick)move(picked,d.pick);
     else {picked=picked?null:d.pick;controls()}
@@ -1845,18 +1965,21 @@ document.addEventListener("click",async e=>{
     case "fullscreen":
       try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen()}
       catch{notify("Use your browser’s full-screen control")}break;
-    case "browserSettings":{
+    case "browserSettings":case "androidSettings":{
+      const android=d.act==="androidSettings",route=android?"android-settings":"browser-settings";
+      const label=$("span",b),title=label.textContent;
       b.disabled=true;
-      b.id="browser-settings-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
-      $("span",b).textContent="Opening browser settings…";
+      b.id=route+"-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
+      label.textContent=android?"Opening Android settings…":"Opening browser settings…";
       try{
-        await request("browser-settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id})});
+        await request(route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id})});
       }catch{
-        if(b.isConnected)notify("Swipe right from the left edge, then tap Settings in Fully Kiosk.");
+        if(b.isConnected)notify(android?"Can’t open Android settings. Check the frame’s connection to the Mac and any kiosk restrictions.":
+          "Swipe right from the left edge, then tap Settings in Fully Kiosk.");
       }finally{
         b.removeAttribute("id");
         b.disabled=false;
-        $("span",b).textContent="Browser settings";
+        label.textContent=title;
       }
       break;
     }
@@ -1899,6 +2022,7 @@ document.addEventListener("click",async e=>{
   }
 });
 function refresh(){
+  loadLights();
   loadUpcoming();
   loadCalendar();
   if($("#weather"))loadWeather();
@@ -1919,7 +2043,7 @@ async function sync(){
     if(!initial&&latest.topic!==state.topic)stories=[];
     if(!initial&&JSON.stringify(latest.place)!==JSON.stringify(state.place)){weather=null;zoom=8}
     state=latest;
-    if(initial&&location.hash==="#music"&&["/","/display"].includes(location.pathname))board.dataset.view="music";
+    if(initial&&linkedPages.includes(location.hash.slice(1))&&["/","/display"].includes(location.pathname))board.dataset.view=location.hash.slice(1);
     if(initial&&location.pathname==="/editor")startEdit();else {renderBoard();refresh()}
   }catch(error){
     if(!state)board.innerHTML='<div class="empty">Waiting for Homeboard…</div>';
@@ -1962,5 +2086,6 @@ if(savedTimer){
 setInterval(clock,10000);
 setInterval(renderRain,60000);
 setInterval(sync,5000);
+setInterval(()=>{if(!draft)loadLights()},10000);
 setInterval(()=>{if(state&&!draft&&!document.hidden){refresh();renderCalendar()}},5*60*1000);
 

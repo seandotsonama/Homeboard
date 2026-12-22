@@ -12,11 +12,12 @@ from xml.etree import ElementTree
 
 import blink_cameras
 import household_calendar
+import lights
 import sonos
 
 file = Path("/data/home.json")
 state_lock = threading.Lock()
-browser_lock = threading.Lock()
+settings_lock = threading.Lock()
 initial = {
     "revision": 0,
     "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4], ["upcoming", 4]]], "split": 50},
@@ -109,7 +110,7 @@ def valid_changes(changes):
             if not 1 <= len(row) <= 3 or not (spare_third or abs(total - 12) <= .01):
                 return False
             for key, width in row:
-                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer", "upcoming") or not 3 <= width <= 12:
+                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer", "upcoming", "lights") or not 3 <= width <= 12:
                     return False
                 seen.add(key)
     return True
@@ -168,10 +169,10 @@ def adb(*services):
         return response.read(2000000)
 
 
-def open_browser_settings(button_id):
+def frame_control(control_id, level):
     frames = re.findall(r"^\S+\s+device .*\bmodel:rk3562_15_inch\b.*\btransport_id:(\d+)", adb("host:devices-l"), re.M)
     if len(frames) != 1:
-        return False
+        return None
     transport = "host:transport-id:" + frames[0]
     focused = ("dumpsys window | grep mCurrentFocus | "
                "grep -F ' de.ozerov.fully/de.ozerov.fully.FullyActivity}' >/dev/null && ")
@@ -186,16 +187,33 @@ def open_browser_settings(button_id):
 
     page = screen()
     view = page.find(".//node[@package='de.ozerov.fully'][@class='android.webkit.WebView']")
-    if view is None or view.find(f".//node[@resource-id='{button_id}'][@class='android.widget.Button']") is None:
-        return False
+    volume = control_id.startswith("frame-volume-")
+    kind = "SeekBar" if volume else "Button"
+    if view is None or view.find(f".//node[@resource-id='{control_id}'][@class='android.widget.{kind}']") is None:
+        return None
+    if volume:
+        change = "" if level is None else f" --set {level}"
+        result = adb(transport, f"exec:{focused}cmd media_session volume --stream 3{change} --get")
+        actual = re.search(rb"volume is (\d+) in range \[0\.\.(\d+)\]", result)
+        if not actual:
+            return None
+        return {"level": int(actual[1]), "max": int(actual[2])}
     x, y = center(view)
     menu = screen(f"input swipe 1 {y} {x} {y} 350 && ")
     settings = menu.find(".//node[@resource-id='de.ozerov.fully:id/drawerPane']"
                          "//node[@resource-id='de.ozerov.fully:id/title'][@text='Settings']")
     if settings is None:
-        return False
+        return None
+    if control_id.startswith("android-settings-"):
+        result = adb(transport, "exec:" + focused + "input keyevent KEYCODE_BACK && "
+                     "dumpsys activity activities | grep -F 'mLockTaskModeState=NONE' >/dev/null && "
+                     "am start -W -a android.settings.SETTINGS -p com.android.settings")
+        if b"Status: ok" in result and b"Activity: com.android.settings/" in result:
+            return {"opened": True}
+        return None
     x, y = center(settings)
-    return adb(transport, f"exec:{focused}input tap {x} {y} && echo ok").strip() == b"ok"
+    if adb(transport, f"exec:{focused}input tap {x} {y} && echo ok").strip() == b"ok":
+        return {"opened": True}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -244,6 +262,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(403)
         if url.path == "/callback":
             return sonos.spotify_callback(self, parse_qs(url.query))
+        if url.path == "/api/lights":
+            return self.reply(lights.status())
         if url.path.startswith("/api/music/"):
             return sonos.dispatch(self, url.path.removeprefix("/api/music/"))
         args = parse_qs(url.query)
@@ -314,7 +334,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        browser = self.path == "/api/browser-settings"
+        browser = self.path in ("/api/browser-settings", "/api/android-settings", "/api/frame-volume")
         event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
         members = self.path == "/api/calendar/members"
         setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/review")
@@ -325,7 +345,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
         if members and not self.member_editor():
             return self.reply({"error": "Open User management from Homeboard Settings."}, 403)
-        if not (browser or event or members or setup or self.path.startswith(("/api/blink/", "/api/music/"))):
+        if not (browser or event or members or setup or self.path == "/api/lights" or self.path.startswith(("/api/blink/", "/api/music/"))):
             return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -336,21 +356,32 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError()
         except ValueError:
             return self.reply({"error": "Invalid Homeboard request."}, 400)
+        if self.path == "/api/lights":
+            name, on = body.get("name"), body.get("on")
+            if not isinstance(name, str) or name not in lights.inventory or not isinstance(on, bool):
+                return self.reply({"error": "Choose a light and an on or off state."}, 400)
+            if lights.relay(name, on) is not on:
+                return self.reply({"error": "Could not confirm the light's state."}, 503)
+            return self.reply({"name": name, "on": on})
         if browser:
-            button_id = body.get("id")
-            if self.server.server_port != 8787 or not isinstance(button_id, str) or not re.fullmatch(
-                    r"browser-settings-\d{1,10}-\d{1,10}-\d{1,10}", button_id):
-                return self.reply({"error": "Use the button on the Skylight."}, 403)
-            if not browser_lock.acquire(blocking=False):
-                return self.reply({"error": "Already opening settings."}, 409)
+            control_id = body.get("id")
+            if self.server.server_port != 8787 or not isinstance(control_id, str) or not re.fullmatch(
+                    self.path.removeprefix("/api/") + r"-\d{1,10}-\d{1,10}-\d{1,10}", control_id):
+                return self.reply({"error": "Use the controls on the Skylight."}, 403)
+            level = body.get("level")
+            if "level" in body and (self.path != "/api/frame-volume" or type(level) is not int or not 0 <= level <= 15):
+                return self.reply({"error": "Choose a valid media volume."}, 400)
             try:
-                opened = open_browser_settings(button_id)
+                with settings_lock:
+                    result = frame_control(control_id, level)
             except (OSError, ValueError, ElementTree.ParseError):
-                opened = False
-            finally:
-                browser_lock.release()
-            if opened:
-                return self.reply({"opened": True})
+                result = None
+            if result:
+                return self.reply(result)
+            if self.path == "/api/frame-volume":
+                return self.reply({"error": "Could not confirm the Skylight volume."}, 503)
+            if self.path == "/api/android-settings":
+                return self.reply({"error": "Could not open Android settings."}, 503)
             return self.reply({"error": "Could not open Fully Kiosk settings."}, 503)
         if event or members or setup:
             try:
