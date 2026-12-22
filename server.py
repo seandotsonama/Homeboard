@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 import time
 from email.utils import parsedate_to_datetime
@@ -9,13 +10,14 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 import blink_cameras
+import household_calendar
 import sonos
 
 file = Path("/data/home.json")
 state_lock = threading.Lock()
 initial = {
     "revision": 0,
-    "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["news", 6], ["cameras", 6]]], "split": 50},
+    "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4]]], "split": 50},
     "place": {"name": "Bradenton, FL", "lat": 27.49893, "lon": -82.57482},
     "topic": "U.S.",
     "notes": [
@@ -25,6 +27,9 @@ initial = {
     ]
 }
 state = json.loads(file.read_text()) if file.exists() else initial
+if ("version" not in state["layout"] and
+        state["layout"]["rows"] == [initial["layout"]["rows"][0], [["news", 6], ["cameras", 6]]]):
+    state["layout"] = {**state["layout"], "rows": initial["layout"]["rows"]}
 feeds = {"U.S.": "world/us_and_canada", "World": "world", "Business": "business", "Technology": "technology", "Science": "science_and_environment"}
 cache = {}
 cache_lock = threading.Lock()
@@ -89,10 +94,12 @@ def valid_changes(changes):
             return False
         seen = set()
         for row in rows:
-            if not 1 <= len(row) <= 3 or abs(sum(w for _, w in row) - 12) > .01:
+            total = sum(w for _, w in row)
+            spare_third = len(row) == 2 and abs(total - 8) <= .01
+            if not 1 <= len(row) <= 3 or not (spare_third or abs(total - 12) <= .01):
                 return False
             for key, width in row:
-                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar") or not 3 <= width <= 12:
+                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer") or not 3 <= width <= 12:
                     return False
                 seen.add(key)
     return True
@@ -111,7 +118,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def log_request(self, code="-", size="-"):
-        if not self.path.startswith(("/api/blink/", "/api/music/", "/callback")):
+        if not self.path.startswith(("/api/blink/", "/api/music/", "/api/calendar", "/callback", "/?")):
             super().log_request(code, size)
 
     def reply(self, data, status=200, cookie=None):
@@ -127,6 +134,10 @@ class Handler(SimpleHTTPRequestHandler):
     def valid_host(self):
         return self.headers.get("Host", "").split(":")[0] in {"127.0.0.1", "localhost", "100.84.124.11"}
 
+    def calendar_admin(self):
+        return self.server.server_port == 8788 and re.fullmatch(
+            r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", self.headers["Host"])
+
     def do_GET(self):
         url = urlsplit(self.path)
         if url.path == "/api/music/callback":
@@ -138,6 +149,25 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path.startswith("/api/music/"):
             return sonos.dispatch(self, url.path.removeprefix("/api/music/"))
         args = parse_qs(url.query)
+        if url.path == "/api/calendar":
+            try:
+                data = household_calendar.calendar_data(args.get("month", [""])[0])
+            except ValueError:
+                return self.reply({"error": "Choose a valid calendar month."}, 400)
+            return self.reply(data)
+        if url.path in ("/api/calendar/setup", "/calendar-setup", "/calendar-members") or (url.path == "/" and "state" in args):
+            if not self.calendar_admin():
+                return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
+            if url.path == "/api/calendar/setup":
+                return self.reply(household_calendar.setup_data())
+            if url.path == "/":
+                status = household_calendar.finish_login(args)
+                self.send_response(303)
+                self.send_header("Location", "/calendar-setup?google=" + status)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            self.path = "/index.html"
+            return super().do_GET()
         if url.path.startswith("/api/blink/"):
             return blink_cameras.dispatch(self, url.path)
         if url.path in ("/", "/editor", "/display", "/blink"):
@@ -163,6 +193,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "current": "temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m",
                     "daily": "temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max,sunrise,sunset",
                     "hourly": "temperature_2m,weather_code,is_day,precipitation_probability",
+                    "minutely_15": "rain,showers", "forecast_minutely_15": 7,
                     "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": 7})
                 return self.reply(fetch("https://api.open-meteo.com/v1/forecast?" + query, 600))
             if url.path == "/api/news":
@@ -179,19 +210,36 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        if (not self.valid_host() or not self.path.startswith(("/api/blink/", "/api/music/")) or
+        calendar = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
+        if (not self.valid_host() or not (self.calendar_admin() if calendar else self.path.startswith(("/api/blink/", "/api/music/"))) or
                 self.headers.get("Origin") != "http://" + self.headers["Host"] or
                 self.headers.get_content_type() != "application/json"):
-            return self.reply({"error": "Open this control from Homeboard."}, 403)
+            return self.reply({"error": "Open calendar setup on the host Mac." if calendar else
+                               "Open this control from Homeboard."}, 403)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= 4096:
+            if not 0 < size <= (16384 if calendar else 4096):
                 raise ValueError()
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError()
         except ValueError:
             return self.reply({"error": "Invalid Homeboard request."}, 400)
+        if calendar:
+            try:
+                if self.path == "/api/calendar/google":
+                    return self.reply({"url": household_calendar.login(body.get("installed"), self.headers["Host"])})
+                if self.path == "/api/calendar/twilio":
+                    household_calendar.configure_sms(body)
+                elif self.path == "/api/calendar/members":
+                    household_calendar.configure_members(body)
+                else:
+                    household_calendar.resolve(body)
+                return self.reply({"saved": True})
+            except ValueError as reason:
+                return self.reply({"error": str(reason)}, 400)
+            except OSError:
+                return self.reply({"error": "Could not save calendar data on the host Mac."}, 500)
         if self.path.startswith("/api/music/"):
             return sonos.dispatch(self, self.path.removeprefix("/api/music/"), body)
         blink_cameras.dispatch(self, self.path, body)
@@ -208,6 +256,8 @@ class Handler(SimpleHTTPRequestHandler):
             changes = payload["changes"]
             if not valid_changes(changes):
                 raise ValueError()
+            if "layout" in changes:
+                changes["layout"]["version"] = 2
             with state_lock:
                 revision = payload["revision"]
                 versions = state.get("versions", {key: state["revision"] for key in initial if state[key] != initial[key]})
@@ -229,6 +279,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply({"error": "Could not save to the Docker volume."}, 500)
 
 
+household_calendar.start()
 setup_server = ThreadingHTTPServer(("0.0.0.0", 8788), Handler)
 threading.Thread(target=setup_server.serve_forever, daemon=True).start()
 ThreadingHTTPServer(("0.0.0.0", 8787), Handler).serve_forever()

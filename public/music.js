@@ -73,10 +73,11 @@ export function mount(host){
       <button data-source="radio">${icon("radio")}Radio</button>
       <button data-source="youtube" disabled title="YouTube Radio isn’t connected yet">${icon("youtube")}YouTube Radio</button>
     </div>
-    <div class="music-search">${icon("search")}<input type="search" aria-label="Search music" maxlength="500" autocomplete="off" enterkeyhint="search"></div>
+    <form class="music-search" role="search">${icon("search")}<input type="search" aria-label="Search music" maxlength="500" autocomplete="off" enterkeyhint="search"></form>
     <div class="result-heading"><h2></h2><button></button></div>
     <div class="music-results" aria-live="polite"></div>
   </div>`;
+  enableKeyboard(find(".music-browser"));
   host.addEventListener("error",e=>{if(e.target.matches("img"))e.target.remove()},true);
   const query=find(".music-search input"), list=find(".music-results"), levels=find(".levels"), seek=find(".timeline input");
   const main=find(".play-main"), heading=find(".result-heading h2"), more=find(".result-heading button");
@@ -436,7 +437,7 @@ export function mount(host){
     clearTimeout(timer);searchVersion++;
     timer=setTimeout(browse,tab==="spotify"&&connections.spotify?350:120);
   };
-  query.onkeydown=e=>{if(e.key==="Enter"){clearTimeout(timer);browse()}};
+  query.form.onsubmit=e=>{e.preventDefault();clearTimeout(timer);browse()};
   host.addEventListener("click",e=>{
     const button=e.target.closest("button");
     if(!button||button.disabled)return;

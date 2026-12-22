@@ -41,6 +41,12 @@
     <main id="board" aria-label="Home dashboard" aria-busy="true"></main>
   </div>
   <dialog id="panel" aria-labelledby="panel-title"></dialog>
+  <button id="timer-enable" class="primary" hidden>Enable timer sound</button>
+  <dialog id="timer-alert" role="alertdialog" aria-labelledby="timer-message" aria-describedby="timer-detail">
+    <h2 id="timer-message"></h2>
+    <p id="timer-detail"></p>
+    <button class="primary" autofocus>Dismiss</button>
+  </dialog>
   <aside id="toast" role="status" aria-live="polite" hidden></aside>
 </body>
 </html>
