@@ -169,10 +169,10 @@ def adb(*services):
         return response.read(2000000)
 
 
-def open_frame_settings(button_id):
+def frame_control(control_id, level):
     frames = re.findall(r"^\S+\s+device .*\bmodel:rk3562_15_inch\b.*\btransport_id:(\d+)", adb("host:devices-l"), re.M)
     if len(frames) != 1:
-        return False
+        return None
     transport = "host:transport-id:" + frames[0]
     focused = ("dumpsys window | grep mCurrentFocus | "
                "grep -F ' de.ozerov.fully/de.ozerov.fully.FullyActivity}' >/dev/null && ")
@@ -187,21 +187,33 @@ def open_frame_settings(button_id):
 
     page = screen()
     view = page.find(".//node[@package='de.ozerov.fully'][@class='android.webkit.WebView']")
-    if view is None or view.find(f".//node[@resource-id='{button_id}'][@class='android.widget.Button']") is None:
-        return False
+    volume = control_id.startswith("frame-volume-")
+    kind = "SeekBar" if volume else "Button"
+    if view is None or view.find(f".//node[@resource-id='{control_id}'][@class='android.widget.{kind}']") is None:
+        return None
+    if volume:
+        change = "" if level is None else f" --set {level}"
+        result = adb(transport, f"exec:{focused}cmd media_session volume --stream 3{change} --get")
+        actual = re.search(rb"volume is (\d+) in range \[0\.\.(\d+)\]", result)
+        if not actual:
+            return None
+        return {"level": int(actual[1]), "max": int(actual[2])}
     x, y = center(view)
     menu = screen(f"input swipe 1 {y} {x} {y} 350 && ")
     settings = menu.find(".//node[@resource-id='de.ozerov.fully:id/drawerPane']"
                          "//node[@resource-id='de.ozerov.fully:id/title'][@text='Settings']")
     if settings is None:
-        return False
-    if button_id.startswith("android-settings-"):
+        return None
+    if control_id.startswith("android-settings-"):
         result = adb(transport, "exec:" + focused + "input keyevent KEYCODE_BACK && "
                      "dumpsys activity activities | grep -F 'mLockTaskModeState=NONE' >/dev/null && "
                      "am start -W -a android.settings.SETTINGS -p com.android.settings")
-        return b"Status: ok" in result and b"Activity: com.android.settings/" in result
+        if b"Status: ok" in result and b"Activity: com.android.settings/" in result:
+            return {"opened": True}
+        return None
     x, y = center(settings)
-    return adb(transport, f"exec:{focused}input tap {x} {y} && echo ok").strip() == b"ok"
+    if adb(transport, f"exec:{focused}input tap {x} {y} && echo ok").strip() == b"ok":
+        return {"opened": True}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -313,7 +325,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        browser = self.path in ("/api/browser-settings", "/api/android-settings")
+        browser = self.path in ("/api/browser-settings", "/api/android-settings", "/api/frame-volume")
         event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
         setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
         if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"] or
@@ -340,20 +352,22 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply({"error": "Could not confirm the light's state."}, 503)
             return self.reply({"name": name, "on": on})
         if browser:
-            button_id = body.get("id")
-            if self.server.server_port != 8787 or not isinstance(button_id, str) or not re.fullmatch(
-                    self.path.removeprefix("/api/") + r"-\d{1,10}-\d{1,10}-\d{1,10}", button_id):
-                return self.reply({"error": "Use the button on the Skylight."}, 403)
-            if not settings_lock.acquire(blocking=False):
-                return self.reply({"error": "Already opening settings."}, 409)
+            control_id = body.get("id")
+            if self.server.server_port != 8787 or not isinstance(control_id, str) or not re.fullmatch(
+                    self.path.removeprefix("/api/") + r"-\d{1,10}-\d{1,10}-\d{1,10}", control_id):
+                return self.reply({"error": "Use the controls on the Skylight."}, 403)
+            level = body.get("level")
+            if "level" in body and (self.path != "/api/frame-volume" or type(level) is not int or not 0 <= level <= 15):
+                return self.reply({"error": "Choose a valid media volume."}, 400)
             try:
-                opened = open_frame_settings(button_id)
+                with settings_lock:
+                    result = frame_control(control_id, level)
             except (OSError, ValueError, ElementTree.ParseError):
-                opened = False
-            finally:
-                settings_lock.release()
-            if opened:
-                return self.reply({"opened": True})
+                result = None
+            if result:
+                return self.reply(result)
+            if self.path == "/api/frame-volume":
+                return self.reply({"error": "Could not confirm the Skylight volume."}, 503)
             if self.path == "/api/android-settings":
                 return self.reply({"error": "Could not open Android settings."}, 503)
             return self.reply({"error": "Could not open Fully Kiosk settings."}, 503)
