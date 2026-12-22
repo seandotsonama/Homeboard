@@ -50,6 +50,7 @@ const paths = {
   trash:'<path d="M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7"/>',
   grip:'<path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1" stroke-width="3.5"/>',
   cloud:'<path d="M6.5 19a5 5 0 0 1-.5-10 6.5 6.5 0 0 1 12.5 1.8 4.2 4.2 0 0 1-.5 8.2Z"/>',
+  backspace:'<path d="M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-7-7Z"/><path d="m12 10 4 4m0-4-4 4"/>',
   search:'<circle cx="10.5" cy="10.5" r="7.2"/><path d="m16 16 5 5"/>'
 };
 const icon = name => `<svg class="icon icon-${name}" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
@@ -101,9 +102,63 @@ function notify(message){
   clearTimeout(toastID);
   toastID=setTimeout(()=>$("#toast").hidden=true,3800);
 }
+function enableKeyboard(host){
+  for(const field of $$("input,textarea",host)){
+    if(!["text","search","textarea","email","url","tel","password"].includes(field.type)||field.readOnly)continue;
+    const numeric=field.inputMode==="numeric"||field.type==="tel";
+    field.inputMode="none";
+    let keyboard;
+    field.addEventListener("click",()=>{
+      if(document.activeElement!==field||keyboard?.isConnected)return;
+      $("#keyboard")?.remove();
+      keyboard=showKeyboard(field,host,numeric);
+    });
+  }
+}
+function showKeyboard(field,host,numbers){
+  const keyboard=document.createElement("div");
+  keyboard.id="keyboard";
+  keyboard.setAttribute("role","group");
+  keyboard.setAttribute("aria-label","On-screen keyboard");
+  let caps=false;
+  const key=(value,label=safe(value),attr="")=>
+    `<button type="button" tabindex="-1" data-key="${safe(value)}" ${attr}>${label}</button>`;
+  const row=keys=>[...keys].map(k=>key(caps?k.toUpperCase():k)).join("");
+  function draw(){
+    const action=field.type==="search"?"Search":"Done";
+    keyboard.innerHTML=`<div>${row(numbers?"1234567890":"qwertyuiop")}</div>
+      <div class="${numbers?"":"middle"}">${row(numbers?"@#$%&-+()/":"asdfghjkl")}</div>
+      <div>${numbers?row("_=:;!?\"'*"):key("caps","CAP",`aria-pressed="${caps}"`)+row("zxcvbnm")}
+        ${key("back",icon("backspace"),'aria-label="Backspace"')}</div>
+      <div>${key("mode",numbers?"ABC":"123")}${key(",")}${key("space","Space")}${key(".")}
+        ${field.type==="textarea"?key("return","Return"):""}${key("done",action)}${key("hide",icon("down"),'aria-label="Hide keyboard"')}</div>`;
+  }
+  keyboard.onmousedown=e=>e.preventDefault();
+  keyboard.onclick=e=>{
+    e.stopPropagation();
+    const k=e.target.closest("button")?.dataset.key;
+    if(!k||document.activeElement!==field)return;
+    if(k==="caps"){caps=!caps;draw();return}
+    if(k==="mode"){numbers=!numbers;draw();return}
+    if(k==="done"||k==="hide"){
+      if(k==="done"&&field.type==="search")field.form?.requestSubmit();
+      keyboard.remove();
+      field.blur();
+      return;
+    }
+    if(k==="back")document.execCommand("delete");
+    else document.execCommand("insertText",false,k==="space"?" ":k==="return"?"\n":k);
+  };
+  draw();
+  host.append(keyboard);
+  if(host===panel)field.scrollIntoView({block:"nearest"});
+  return keyboard;
+}
+
 function modal(title,body,kind=""){
   panel.className=kind;
   panel.innerHTML=`<div class="modal-head"><h2 id="panel-title">${safe(title)}</h2>${btn("close","close","Close","square soft")}</div>${body}`;
+  enableKeyboard(panel);
   if(!panel.open)panel.showModal();
   panel.scrollTop=0;
   $("[autofocus]",panel)?.focus();
@@ -114,7 +169,7 @@ function openMenu(){
     `<button data-page="${key}" ${key===active?'aria-current="page"':""}>${icon(glyph)}${label}</button>`).join("")}</nav>`,"drawer");
 }
 panel.addEventListener("click",e=>{
-  if(e.target!==panel)return;
+  if(e.target!==panel||$("#keyboard",panel))return;
   const b=panel.getBoundingClientRect();
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)panel.close();
 });
@@ -1372,6 +1427,12 @@ board.addEventListener("pointerup",e=>finishAction(e));
 board.addEventListener("pointercancel",e=>finishAction(e,true));
 board.addEventListener("lostpointercapture",e=>finishAction(e,true));
 document.addEventListener("keydown",e=>{
+  const keyboard=$("#keyboard");
+  if(keyboard&&(e.key==="Escape"||e.key==="Tab"||(e.key==="Enter"&&e.target.type!=="textarea"))){
+    if(e.key==="Escape")e.preventDefault();
+    keyboard.remove();
+    return;
+  }
   if(!draft||panel.open||timerAlert.open||action)return;
   if(e.key==="Escape"){
     if(picked){picked=null;controls()}else endEdit();
@@ -1400,6 +1461,7 @@ window.addEventListener("hashchange",()=>{
   else if(board.dataset.view==="music")openPage("home");
 });
 document.addEventListener("click",async e=>{
+  if(e.target.inputMode!=="none")$("#keyboard")?.remove();
   const b=e.target.closest("button");
   if(!b||b.disabled||ignoreClick||!state)return;
   const d=b.dataset;
