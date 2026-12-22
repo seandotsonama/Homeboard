@@ -1577,7 +1577,9 @@ function renderSettings(){
     <section>
       <button data-act="theme">${icon("moon")}Dark mode<span class="switch"></span></button>
       <button data-act="fullscreen">${icon("full")}Full screen<span class="switch"></span></button>
-      ${screenOnly&&(window.fully||typeof FullyKiosk!=="undefined")?`<button data-act="browserSettings">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>`:""}
+      ${screenOnly&&(window.fully||typeof FullyKiosk!=="undefined")?`
+        <button data-act="browserSettings">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>
+        <button data-act="androidSettings">${icon("gear")}<span>Android settings</span>${icon("next")}</button>`:""}
     </section>
     ${screenOnly?"":`<h2>Shared across screens</h2>
     <section>
@@ -1848,18 +1850,21 @@ document.addEventListener("click",async e=>{
     case "fullscreen":
       try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen()}
       catch{notify("Use your browser’s full-screen control")}break;
-    case "browserSettings":{
+    case "browserSettings":case "androidSettings":{
+      const android=d.act==="androidSettings",route=android?"android-settings":"browser-settings";
+      const label=$("span",b),title=label.textContent;
       b.disabled=true;
-      b.id="browser-settings-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
-      $("span",b).textContent="Opening browser settings…";
+      b.id=route+"-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
+      label.textContent=android?"Opening Android settings…":"Opening browser settings…";
       try{
-        await request("browser-settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id})});
+        await request(route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id})});
       }catch{
-        if(b.isConnected)notify("Swipe right from the left edge, then tap Settings in Fully Kiosk.");
+        if(b.isConnected)notify(android?"Can’t open Android settings. Check the frame’s connection to the Mac and any kiosk restrictions.":
+          "Swipe right from the left edge, then tap Settings in Fully Kiosk.");
       }finally{
         b.removeAttribute("id");
         b.disabled=false;
-        $("span",b).textContent="Browser settings";
+        label.textContent=title;
       }
       break;
     }
