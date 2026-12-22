@@ -230,16 +230,17 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
 :is(.calendar-members,.event-members,.cal-day,.upcoming-event) .member-tag{display:inline-grid;place-items:center;width:1.85em;height:1.85em;border-radius:50%;background:color-mix(in srgb,var(--member) 70%,#092638);color:white;flex:none;margin:0}
 :is(.calendar-members,.event-members,.cal-day,.upcoming-event) .member-tag::before{display:none}
 .upcoming-widget .icon-next{color:var(--accent);width:1.45em;height:1.45em}
-.open-calendar{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;outline-offset:-4px}
-.open-calendar:hover{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 38%,transparent)}
+.upcoming-widget .widget-head{position:relative}
+.open-calendar{position:absolute;inset:0;width:100%;height:100%;border-radius:var(--radius) var(--radius) 0 0;outline-offset:-4px}
+.open-calendar:hover,.upcoming-event:hover{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 38%,transparent)}
 .upcoming-list{display:flex;flex:1;flex-direction:column;min-height:0;padding:0 min(3.6cqw,26px) min(2.5cqh,16px)}
-.upcoming-event{display:flex;align-items:center;gap:.62em;min-height:0;flex:1;max-height:28cqh;padding:0 .62em;position:relative;font-size:clamp(14px,min(4.45cqw,5.8cqh),36px);line-height:1.15}
+.upcoming-event{display:flex;align-items:center;gap:.62em;min-height:0;flex:1;max-height:28cqh;padding:0 .62em;position:relative;font-size:clamp(14px,min(4.45cqw,5.8cqh),36px);line-height:1.15;text-align:left}
 .upcoming-event:first-child{flex:1.12;background:color-mix(in srgb,var(--member) 10%,var(--panel));border-radius:calc(.63 * var(--radius))}
 .upcoming-event:nth-child(n+3)::before{content:"";position:absolute;top:0;left:2.87em;right:.62em;height:1px;background:var(--line)}
 .upcoming-event .member-tag{font-size:.96em}
-.upcoming-event>div{display:grid;gap:.17em;min-width:0}
-.upcoming-event>div:first-of-type{flex:1}
-.upcoming-event>div:last-child{text-align:right;max-width:47%;font-variant-numeric:tabular-nums}
+.upcoming-event>span{display:grid;gap:.17em;min-width:0}
+.upcoming-event>span:first-of-type{flex:1}
+.upcoming-event>span:last-child{text-align:right;max-width:47%;font-variant-numeric:tabular-nums}
 .upcoming-event :is(b,small,time){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .upcoming-event b{font-weight:635;letter-spacing:-.025em}
 .upcoming-event:first-child b{font-weight:700}
@@ -251,12 +252,12 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
   .upcoming-widget .widget-title svg{display:block}
   .upcoming-event{gap:.5em;padding:0 .48em;font-size:clamp(13px,4.8cqw,16px)}
   .upcoming-event small span{display:inline}
-  .upcoming-event time,.upcoming-event>div:last-child:not(:has(strong)){display:none}
+  .upcoming-event time,.upcoming-event>span:last-child:not(:has(strong)){display:none}
 }
 @container (max-height:225px){
   .upcoming-widget .widget-head{height:36px;min-height:36px}
   .upcoming-event{font-size:clamp(11px,7cqh,14px)}
-  .upcoming-event>div{gap:0}
+  .upcoming-event>span{gap:0}
   .upcoming-event small,.upcoming-event strong{font-size:max(10px,.82em)}
 }
 .calendar-widget .body{container-name:calendar}

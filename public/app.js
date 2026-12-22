@@ -123,7 +123,7 @@ panel.addEventListener("close",()=>{
   clearTimeout(searchID);
   stopVideo();
   if(!panel.matches(".drawer"))stopRadar();
-  panel.replaceChildren();
+  if(!panel.open)panel.replaceChildren();
 });
 function updateWidget(key,html){
   const target=$(`#${key} .body`);
@@ -588,7 +588,7 @@ const eventColors = {
   5:["Banana","#f6bf26"],6:["Tangerine","#f4511e"],7:["Peacock","#039be5"],8:["Graphite","#616161"],
   9:["Blueberry","#3f51b5"],10:["Basil","#0b8043"],11:["Tomato","#d50000"]
 };
-let calendarData, calendarRequest=0;
+let calendarData, agendaData, calendarRequest=0;
 function calendarMonth(){
   const today=householdDate.format(new Date());
   const first=new Date(today.slice(0,7)+"-01T12:00");
@@ -635,11 +635,11 @@ function renderUpcoming(){
     const minutes=Math.ceil((entry.start-now)/60000);
     const soon=index===0&&entry.time&&minutes<=60?(minutes<=0?"Now":`In ${minutes} min`):"";
     const range=eventTime(entry,true);
-    return `<div class="upcoming-event" ${memberStyle(entry.member)}>
+    return `<button class="upcoming-event" data-day="${entry.day<today?today:entry.day}" aria-haspopup="dialog" ${memberStyle(entry.member)}>
       ${memberTag(entry.member,true)||'<i class="member-tag" aria-label="Unassigned">–</i>'}
-      <div><b>${safe(entry.title)}</b><small>${day}<span> · ${range}</span></small></div>
-      <div><time>${range}</time>${soon?`<strong>${soon}</strong>`:""}</div>
-    </div>`;
+      <span><b>${safe(entry.title)}</b><small>${day}<span> · ${range}</span></small></span>
+      <span><time>${range}</time>${soon?`<strong>${soon}</strong>`:""}</span>
+    </button>`;
   }).join("");
   list.innerHTML=rows||`<div class="empty">${status}</div>`;
   if(!draft)upcomingRefresh=setTimeout(loadUpcoming,Math.min(30000,...events.map(entry=>entry.end-now)));
@@ -690,35 +690,40 @@ function renderCalendar(){
     <div class="month${full&&calendarData?.connected?" with-entries":""}">${days}</div>${foot}`);
 }
 async function loadCalendar(){
-  if(!$("#calendar")||draft||document.hidden)return;
-  const {month,today}=calendarMonth(), id=++calendarRequest;
+  const agenda=$("#panel[open] [data-agenda]");
+  if((!$("#calendar")&&!agenda)||draft||document.hidden)return;
+  const {month:visibleMonth,today}=calendarMonth(), id=++calendarRequest;
+  const month=agenda?agenda.dataset.agenda.slice(0,7):visibleMonth;
+  const previous=agenda?agendaData:calendarData;
   let data;
   try{data=await request("calendar?month="+month)}
-  catch{data={...(calendarData?.month===month?calendarData:{}),error:"Calendar unavailable. Retrying…"}}
-  if(id!==calendarRequest||!$("#calendar")||month!==calendarMonth().month)return;
+  catch{data={...(previous?.month===month?previous:{}),error:"Calendar unavailable. Retrying…"}}
+  if(id!==calendarRequest)return;
   const next={...data,month,today};
-  if(JSON.stringify(next)===JSON.stringify(calendarData))return;
-  calendarData=next;
-  renderCalendar();
-  const selected=$("#panel [data-agenda]")?.dataset.agenda;
-  if(selected&&panel.open)showDay(selected);
+  if($("#calendar")&&month===calendarMonth().month&&JSON.stringify(next)!==JSON.stringify(calendarData)){
+    calendarData=next;
+    renderCalendar();
+  }
+  const selected=$("#panel[open] [data-agenda]")?.dataset.agenda;
+  if(selected?.startsWith(month)&&JSON.stringify(next)!==JSON.stringify(agendaData))showDay(selected,next);
 }
-function showDay(day){
-  const list=calendarData?.month===day.slice(0,7)?calendarData.events?.filter(entry=>entry.day===day):null;
+function showDay(day,data=calendarData){
+  agendaData=data?.month===day.slice(0,7)?data:null;
+  const list=agendaData?.events?.filter(entry=>entry.day===day);
   const title=fmt(new Date(day+"T12:00"),{weekday:"long",month:"long",day:"numeric",year:"numeric"});
   const content=list?.length?list.map(entry=>`<div class="agenda-item" ${memberStyle(entry.member)}>
       <strong>${safe(entry.title)}</strong><time>${eventTime(entry,true)}</time>${memberTag(entry.member)}</div>`).join(""):
-    `<p class="subtle">${safe(calendarData?.error||(!list?"Loading calendar…":"No events on this day."))}</p>`;
+    `<p class="subtle">${safe(agendaData?.error||(!list?"Loading calendar…":"No events on this day."))}</p>`;
   modal(title,`<div data-agenda="${day}">
     ${list?.length?`<p class="subtle">${list.length} event${list.length===1?"":"s"}</p>`:""}${content}
-    ${calendarData?.connected?`<button class="primary" data-act="addEvent" data-date="${day}">${icon("plus")}Add event</button>`:""}
+    ${agendaData?.connected?`<button class="primary" data-act="addEvent" data-date="${day}">${icon("plus")}Add event</button>`:""}
     </div>`,"agenda");
 }
 function calendarPost(route,body){
   return request("calendar/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 }
 function addEvent(day){
-  const {month,today}=calendarMonth(), members=calendarData.members;
+  const {month,today}=calendarMonth(), members=(day?agendaData:calendarData).members;
   day ||= today.startsWith(month)?today:month+"-01";
   const hour=day===today?Math.min(23,Number(fmt(new Date(),{hour:"2-digit",hourCycle:"h23",timeZone:"America/New_York"}))+1):9;
   const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
@@ -794,6 +799,11 @@ function addEvent(day){
       submit.textContent="Add event";
       error.scrollIntoView({block:"nearest"});
       return;
+    }
+    if($("#upcoming")){
+      loadUpcoming();
+      if(form.isConnected)showDay(values.date,null);
+      return loadCalendar();
     }
     if(!form.isConnected)return loadCalendar();
     const start=new Date(values.date+"T12:00"), now=new Date(calendarMonth().today+"T12:00");
@@ -1279,8 +1289,9 @@ function renderBoard(){
   controls();
   renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();renderTimer();
   if($("#upcoming")){
-    updateWidget("upcoming",titleBar("upcoming",icon("next"))+
-      '<div class="upcoming-list"></div><button class="open-calendar" data-page="calendar" aria-label="Open full calendar"></button>');
+    updateWidget("upcoming",titleBar("upcoming",icon("next")+
+      '<button class="open-calendar" data-page="calendar" aria-label="Open full calendar"></button>')+
+      '<div class="upcoming-list"></div>');
     renderUpcoming();
   }
   if($("#radar"))renderRadar();
@@ -1437,7 +1448,7 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("button");
   if(!b||b.disabled||ignoreClick||!state)return;
   const d=b.dataset;
-  if(b.closest("#upcoming"))monthOffset=0;
+  if(b.matches(".open-calendar"))monthOffset=0;
   if(d.page==="timer"||d.act==="timer")return timerPopup();
   const face=b.closest("[data-timer-index]");
   if(face){
@@ -1466,7 +1477,11 @@ document.addEventListener("click",async e=>{
   }
   if(d.hide)return toggleWidget(d.hide);
   if(d.toggle){toggleWidget(d.toggle);chooser();return}
-  if(d.day)return showDay(d.day);
+  if(d.day){
+    showDay(d.day);
+    if(b.closest("#upcoming"))loadCalendar();
+    return;
+  }
   if(d.review)return reviewNote(d.review);
   if(d.note!==undefined)return noteEditor(Number(d.note));
   if(d.camera!==undefined)return showCamera(d.camera);
