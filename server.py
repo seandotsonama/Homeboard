@@ -16,7 +16,7 @@ import sonos
 
 file = Path("/data/home.json")
 state_lock = threading.Lock()
-browser_lock = threading.Lock()
+settings_lock = threading.Lock()
 initial = {
     "revision": 0,
     "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4], ["upcoming", 4]]], "split": 50},
@@ -168,7 +168,7 @@ def adb(*services):
         return response.read(2000000)
 
 
-def open_browser_settings(button_id):
+def open_frame_settings(button_id):
     frames = re.findall(r"^\S+\s+device .*\bmodel:rk3562_15_inch\b.*\btransport_id:(\d+)", adb("host:devices-l"), re.M)
     if len(frames) != 1:
         return False
@@ -194,6 +194,11 @@ def open_browser_settings(button_id):
                          "//node[@resource-id='de.ozerov.fully:id/title'][@text='Settings']")
     if settings is None:
         return False
+    if button_id.startswith("android-settings-"):
+        result = adb(transport, "exec:" + focused + "input keyevent KEYCODE_BACK && "
+                     "dumpsys activity activities | grep -F 'mLockTaskModeState=NONE' >/dev/null && "
+                     "am start -W -a android.settings.SETTINGS -p com.android.settings")
+        return b"Status: ok" in result and b"Activity: com.android.settings/" in result
     x, y = center(settings)
     return adb(transport, f"exec:{focused}input tap {x} {y} && echo ok").strip() == b"ok"
 
@@ -305,7 +310,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        browser = self.path == "/api/browser-settings"
+        browser = self.path in ("/api/browser-settings", "/api/android-settings")
         event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
         setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
         if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"] or
@@ -327,19 +332,19 @@ class Handler(SimpleHTTPRequestHandler):
         if browser:
             button_id = body.get("id")
             if self.server.server_port != 8787 or not isinstance(button_id, str) or not re.fullmatch(
-                    r"browser-settings-\d{1,10}-\d{1,10}-\d{1,10}", button_id):
+                    self.path.removeprefix("/api/") + r"-\d{1,10}-\d{1,10}-\d{1,10}", button_id):
                 return self.reply({"error": "Use the button on the Skylight."}, 403)
-            if not browser_lock.acquire(blocking=False):
+            if not settings_lock.acquire(blocking=False):
                 return self.reply({"error": "Already opening settings."}, 409)
             try:
-                opened = open_browser_settings(button_id)
+                opened = open_frame_settings(button_id)
             except (OSError, ValueError, ElementTree.ParseError):
                 opened = False
             finally:
-                browser_lock.release()
+                settings_lock.release()
             if opened:
                 return self.reply({"opened": True})
-            return self.reply({"error": "Could not open Fully Kiosk settings."}, 503)
+            return self.reply({"error": "Could not open settings on the Skylight."}, 503)
         if event or setup:
             try:
                 if self.path == "/api/calendar/google":
