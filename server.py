@@ -144,6 +144,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "current": "temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m",
                     "daily": "temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max,sunrise,sunset",
                     "hourly": "temperature_2m,weather_code,is_day,precipitation_probability",
+                    "minutely_15": "rain,showers", "forecast_minutely_15": 7,
                     "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": 7})
                 return self.reply(fetch("https://api.open-meteo.com/v1/forecast?" + query, 600))
             if url.path == "/api/news":
