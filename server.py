@@ -197,26 +197,31 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        calendar = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
-        if (not self.valid_host() or not (self.calendar_admin() if calendar else self.path.startswith("/api/blink/")) or
-                self.headers.get("Origin") != "http://" + self.headers["Host"] or
+        adding = self.path == "/api/calendar/events"
+        setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
+        if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"] or
                 self.headers.get_content_type() != "application/json"):
-            return self.reply({"error": "Open calendar setup on the host Mac." if calendar else
-                               "Open camera setup from Homeboard."}, 403)
+            return self.reply({"error": "Submit this form from Homeboard."}, 403)
+        if setup and not self.calendar_admin():
+            return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
+        if not (adding or setup or self.path.startswith("/api/blink/")):
+            return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= (16384 if calendar else 4096):
+            if not 0 < size <= (16384 if adding or setup else 4096):
                 raise ValueError()
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError()
         except ValueError:
             return self.reply({"error": "Invalid request."}, 400)
-        if calendar:
+        if adding or setup:
             try:
                 if self.path == "/api/calendar/google":
                     return self.reply({"url": household_calendar.login(body.get("installed"), self.headers["Host"])})
-                if self.path == "/api/calendar/twilio":
+                if adding:
+                    household_calendar.add_event(body)
+                elif self.path == "/api/calendar/twilio":
                     household_calendar.configure_sms(body)
                 elif self.path == "/api/calendar/members":
                     household_calendar.configure_members(body)
@@ -226,6 +231,8 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError as reason:
                 return self.reply({"error": str(reason)}, 400)
             except OSError:
+                if adding:
+                    return self.reply({"error": "Google Calendar could not confirm the save. Try again."}, 502)
                 return self.reply({"error": "Could not save calendar data on the host Mac."}, 500)
         blink_cameras.dispatch(self, self.path, body)
 

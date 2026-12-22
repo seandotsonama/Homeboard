@@ -194,22 +194,33 @@ date_pattern = re.compile(
     r")|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/\d{4})?|(?:" + "|".join(month_names) +
     r")\.? +\d{1,2}(?:st|nd|rd|th)?(?:,? +\d{4})?)\b", re.I)
 time_pattern = re.compile(r"\b(?:at +)?(noon|midnight|\d{1,2}(?::\d\d)? *[ap]\.?m\.?|\d{1,2}:\d\d)\b", re.I)
+duration_pattern = re.compile(r"\b(?:for )?(one|two|\d{1,4}(?:\.\d+)?) *(hours?|hrs?|h|minutes?|mins?)\b", re.I)
 unclear = re.compile(r"\b(?:yesterday|weekends?|weeks?|months?|years?|someday|sometime|later|soon|"
                      r"morning|afternoon|evening|night|daily|weekly|monthly|every|next|this|"
                      r"at +\d+|in +\d+|\d+(?:st|nd|rd|th)|"
                      + "|".join(month_names) + r")\b|\d[/-]\d|\d:\d|\?", re.I)
 
 
-def event(title, day, clock=None):
-    if not 1900 <= day.year <= 9998:
+def local_time(day, clock):
+    value = datetime.combine(day, datetime.strptime(clock, "%H:%M").time(), zone)
+    if value.utcoffset() != value.replace(fold=1).utcoffset():
+        raise ValueError("Choose an unambiguous Eastern time outside the daylight saving change.")
+    return value
+
+
+def event(title, day, clock=None, *, minutes=60, end_day=None, end_clock=None):
+    if not 1900 <= day.year <= 9998 or (end_day and not 1900 <= end_day.year <= 9998):
         raise ValueError("Choose a date in the calendar range.")
+    if end_day and end_day < day:
+        raise ValueError("The end date cannot be before the start date.")
     if not clock:
         return {"summary": title, "start": {"date": day.isoformat()},
-                "end": {"date": (day + timedelta(days=1)).isoformat()}}
-    start = datetime.combine(day, datetime.strptime(clock, "%H:%M").time(), zone)
-    if start.utcoffset() != start.replace(fold=1).utcoffset():
-        raise ValueError("Choose an unambiguous local time outside the daylight saving change.")
-    end = (start.astimezone(timezone.utc) + timedelta(hours=1)).astimezone(zone)
+                "end": {"date": ((end_day or day) + timedelta(days=1)).isoformat()}}
+    start = local_time(day, clock)
+    end = (local_time(end_day, end_clock) if end_day else
+           (start.astimezone(timezone.utc) + timedelta(minutes=minutes)).astimezone(zone))
+    if end <= start:
+        raise ValueError("Choose an end time after the start.")
     return {"summary": title, "start": {"dateTime": start.isoformat(), "timeZone": zone.key},
             "end": {"dateTime": end.isoformat(), "timeZone": zone.key}}
 
@@ -218,12 +229,22 @@ def parse_note(text, today):
     text = " ".join(text.split())
     if re.search(r"\d{1,2}/\d{1,2}/\d{2}\b|(?<!-)\b\d{1,2}\s*(?:to|[-–])\s*\d{1,2}(?!\d|-)", text, re.I):
         return None
+    durations = duration_pattern.findall(text.lower())
+    minutes = 60
+    if durations:
+        if len(durations) != 1:
+            return None
+        amount, unit = durations[0]
+        minutes = float({"one": "1", "two": "2"}.get(amount, amount)) * (60 if unit.startswith("h") else 1)
+        if not minutes.is_integer() or minutes <= 0:
+            return None
+        text = duration_pattern.sub(" ", text)
     dates = date_pattern.findall(text.lower())
     times = time_pattern.findall(text.lower())
     title = time_pattern.sub(" ", date_pattern.sub(" ", text))
     title = re.sub(r"\s+", " ", title).strip(" ,.-")
     title = re.sub(r"\s+(on|at)$", "", title, flags=re.I)
-    if (not title or len(dates) > 1 or len(times) > 1 or unclear.search(title)
+    if (not title or len(dates) > 1 or len(times) > 1 or (durations and not times) or unclear.search(title)
             or (dates and not times and re.search(r"\b\d{1,2}$", title))):
         return None
     day = today
@@ -262,7 +283,7 @@ def parse_note(text, today):
                 return None
             else:
                 clock = value
-        return event(title, day, clock)
+        return event(title, day, clock, minutes=minutes)
     except (ValueError, OverflowError):
         return None
 
@@ -311,28 +332,67 @@ def receive_messages():
                 save(queue={**settings.get("queue", {}), **batch}, seen=seen, last_batch=started)
 
 
+def post_event(key, item):
+    payload = {"id": key, **item}
+    member = payload.pop("member", None)
+    if member:
+        payload["colorId"] = member["color"]
+        payload["extendedProperties"] = {"private": {"homeboardName": member["name"],
+                                                     "homeboardColor": member["color"]}}
+    try:
+        google(access_token(), events_path(), payload)
+    except HTTPError as error:
+        with error:
+            if error.code != 409 or not any(detail.get("reason") == "duplicate"
+                                            for detail in json.load(error)["error"]["errors"]):
+                raise
+    with lock:
+        months.clear()
+
+
+def calendar_members():
+    return [{"name": m["name"], "color": m["color"]} for m in settings.get("members", {}).values()
+            if m["name"] and m["color"] in event_colors]
+
+
+def add_event(body):
+    if "google" not in settings:
+        raise ValueError("Connect Google Calendar on the host Mac first.")
+    key, title, member = body.get("id"), body.get("title"), body.get("member")
+    if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
+        raise ValueError("Reopen Add Event and try again.")
+    if not isinstance(title, str) or not 1 <= len(title.strip()) <= 1600:
+        raise ValueError("Enter a title of up to 1,600 characters.")
+    if member is not None and member not in calendar_members():
+        raise ValueError("Calendar members have changed. Reopen Add Event to choose a member.")
+    try:
+        day, end_day = date.fromisoformat(body["date"]), date.fromisoformat(body["endDate"])
+    except (ValueError, KeyError, TypeError):
+        raise ValueError("Choose valid start and end dates.")
+    clock = end_clock = None
+    if body.get("allDay") is not True:
+        clock, end_clock = body.get("time"), body.get("endTime")
+        if not all(isinstance(t, str) and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", t)
+                   for t in (clock, end_clock)):
+            raise ValueError("Choose both start and end times.")
+    item = event(title.strip(), day, clock, end_day=end_day, end_clock=end_clock)
+    if member:
+        item["member"] = member
+    try:
+        post_event(key, item)
+    except (HTTPException, KeyError, ValueError, TypeError) as error:
+        raise OSError from error
+
+
 def post_events():
     for key, item in list(settings.get("queue", {}).items()):
         if "review" in item:
             continue
-        payload = {"id": key, **item}
-        member = payload.pop("member", None)
-        if member:
-            payload["colorId"] = member["color"]
-            payload["extendedProperties"] = {"private": {"homeboardName": member["name"],
-                                                         "homeboardColor": member["color"]}}
-        try:
-            google(access_token(), events_path(), payload)
-        except HTTPError as error:
-            with error:
-                if error.code != 409 or not any(detail.get("reason") == "duplicate"
-                                                for detail in json.load(error)["error"]["errors"]):
-                    raise
+        post_event(key, item)
         with lock:
             queue = settings["queue"].copy()
             del queue[key]
             save(queue=queue)
-            months.clear()
 
 
 def poll():
@@ -399,22 +459,23 @@ def load_month(first):
             if item.get("status") == "cancelled":
                 continue
             start, end = item["start"], item["end"]
-            clock = ""
+            times = {"time": ""}
             if "date" in start:
                 day = date.fromisoformat(start["date"])
                 last = date.fromisoformat(end["date"]) - timedelta(days=1)
             else:
                 local = datetime.fromisoformat(start["dateTime"]).astimezone(zone)
                 day = local.date()
-                clock = local.strftime("%H:%M")
-                last = max(day, (datetime.fromisoformat(end["dateTime"]).astimezone(zone)
-                                 - timedelta(microseconds=1)).date())
+                finish = datetime.fromisoformat(end["dateTime"]).astimezone(zone)
+                last = max(day, (finish - timedelta(microseconds=1)).date())
+                times = {"time": local.strftime("%H:%M"), "endTime": finish.strftime("%H:%M")}
+                if finish.date() != day:
+                    times.update(startDay=day.isoformat(), endDay=finish.date().isoformat())
             current = max(day, first)
             props = item.get("extendedProperties", {}).get("private", {})
             name, color = props.get("homeboardName"), props.get("homeboardColor")
             while current <= last and current < after:
-                entry = {"day": current.isoformat(), "time": clock if current == day else "",
-                         "title": item.get("summary") or "Untitled event"}
+                entry = {"day": current.isoformat(), **times, "title": item.get("summary") or "Untitled event"}
                 if name and color in event_colors:
                     entry["member"] = {"name": name, "color": color}
                 entries.append(entry)
@@ -431,7 +492,7 @@ def calendar_data(month):
     queue = settings.get("queue", {})
     reviews = [{"id": k, **v} for k, v in queue.items() if "review" in v]
     data = {"connected": "google" in settings, "sms": "twilio" in settings, "reviews": reviews,
-            "events": [], "error": sync_error, "waiting": len(queue) - len(reviews)}
+            "members": calendar_members(), "events": [], "error": sync_error, "waiting": len(queue) - len(reviews)}
     if data["connected"]:
         cached, entries = months.get(first, (0, []))
         if not cached or time.monotonic() - cached >= 30:

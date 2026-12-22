@@ -588,14 +588,26 @@ function calendarMonth(){
   first.setMonth(first.getMonth()+monthOffset);
   return {today,first,month:first.getFullYear()+"-"+String(first.getMonth()+1).padStart(2,"0")};
 }
-function eventTime(entry){
-  return entry.time?shortTime(new Date("2000-01-01T"+entry.time)):"All day";
+function eventTime(entry,range=false){
+  if(!entry.time)return "All day";
+  const clock=time=>shortTime(new Date("2000-01-01T"+time)).replace(":00","").replace(/\s+/g," ");
+  const start=clock(entry.time);
+  if(!range)return entry.startDay&&entry.day!==entry.startDay?"Continues":start;
+  const end=clock(entry.endTime);
+  if(entry.startDay){
+    const date=day=>fmt(new Date(day+"T12:00"),{month:"short",day:"numeric"});
+    return `${date(entry.startDay)}, ${start} – ${date(entry.endDay)}, ${end}`;
+  }
+  return (start.slice(-2)===end.slice(-2)?start.slice(0,-3):start)+"–"+end;
 }
-function memberTag(item,compact=false){
-  if(!item.member)return "";
-  const {name,color}=item.member;
+function memberStyle(member){
+  return `style="--member:${member?eventColors[member.color][1]:"var(--muted)"}"`;
+}
+function memberTag(member,compact=false){
+  if(!member)return "";
+  const {name}=member;
   const label=compact?name.split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("").toUpperCase():name;
-  return `<i class="member-tag" style="--member:${eventColors[color][1]}" title="${safe(name)}">${safe(label)}</i>`;
+  return `<i class="member-tag" ${memberStyle(member)} title="${safe(name)}">${safe(label)}</i>`;
 }
 function renderCalendar(){
   if(!$("#calendar"))return;
@@ -603,6 +615,9 @@ function renderCalendar(){
   const data=calendarData?.month===month?calendarData:null;
   const events=data?.events||[], reviews=data?.reviews||[];
   const full=board.dataset.view==="calendar";
+  const members=calendarData?.members||[];
+  const legend=full&&members.length?`<div class="calendar-members" role="list" aria-label="Calendar members">
+    ${members.map(member=>`<div role="listitem" ${memberStyle(member)}>${memberTag(member,true)}<span>${safe(member.name)}</span></div>`).join("")}</div>`:"";
   const weekdays=full?["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]:[..."SMTWTFS"];
   const length=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
   const days=weekdays.map(d=>`<b>${d}</b>`).join("")+"<i></i>".repeat(first.getDay())+
@@ -611,21 +626,22 @@ function renderCalendar(){
       const label=fmt(new Date(day+"T12:00"),{dateStyle:"full"})+(list.length?`, ${list.length} event${list.length===1?"":"s"}`:"");
       const names=[...new Set(list.map(item=>item.member?.name).filter(Boolean))];
       const dots=[...new Set(list.map(item=>item.member?.color))].slice(0,3).map(color=>
-        `<i style="background:${color?eventColors[color][1]:"var(--accent)"}"></i>`).join("");
-      const chips=list.slice(0,2).map(item=>`<small ${item.member?`style="--member:${eventColors[item.member.color][1]}"`:""}>${memberTag(item,true)}${item.time?safe(eventTime(item))+" · ":""}${safe(item.title)}</small>`).join("");
+        `<i style="background:${color?eventColors[color][1]:"var(--muted)"}"></i>`).join("");
+      const chips=list.slice(0,3).map(item=>`<small ${memberStyle(item.member)}>${memberTag(item.member,true)}<time>${eventTime(item)}</time> ${safe(item.title)}</small>`).join("");
       return `<button class="cal-day" data-day="${day}" aria-label="${safe([label,...names].join(", "))}" ${day===today?'aria-current="date"':""}>
-        <span>${i+1}${dots?`<i class="day-dots">${dots}</i>`:""}</span>${chips}${list.length>1?`<em data-more="${list.length>2?"+"+(list.length-2):""}">+${list.length-1}</em>`:""}</button>`;
-    }).join("");
+        <span>${i+1}${dots?`<i class="day-dots">${dots}</i>`:""}</span>${chips}${list.length>1?`<em data-two="${list.length>2?"+"+(list.length-2):""}" data-three="${list.length>3?"+"+(list.length-3):""}">+${list.length-1}</em>`:""}</button>`;
+    }).join("")+"<i></i>".repeat((7-(first.getDay()+length)%7)%7);
   const next=events.find(item=>item.day>=today)||events[0];
   const status=data?.error||(data?.waiting?`${data.waiting} waiting to sync`:"");
   const review=reviews.length?`<button class="review-count" data-act="reviews">${reviews.length} to review</button>`:"";
   const setup=calendarAdmin&&full?btn("calendarSetup","gear","Calendar settings"):"";
+  const add=full&&calendarData?.connected?`<button class="primary new-event" data-act="addEvent" aria-label="Add event">${icon("plus")}<span>Add event</span></button>`:"";
   const notice=calendarAdmin&&data&&!data.connected&&full?'<button data-act="calendarSetup" class="text-btn">Connect Google Calendar and Twilio</button>':"";
   const foot=status||review||notice?`<div class="calendar-info" role="status">${review}${status?`<span>${safe(status)}</span>`:notice}</div>`:
-    next?`<button class="cal-next" data-day="${next.day}"><strong>${next.day===today?"Today":fmt(new Date(next.day+"T12:00"),{month:"short",day:"numeric"})}</strong>${memberTag(next,true)}<span>${safe(next.title)}</span><time>${eventTime(next)}</time></button>`:"";
+    next?`<button class="cal-next" data-day="${next.day}"><strong>${next.day===today?"Today":fmt(new Date(next.day+"T12:00"),{month:"short",day:"numeric"})}</strong>${memberTag(next.member,true)}<span>${safe(next.title)}</span><time>${eventTime(next)}</time></button>`:"";
   updateWidget("calendar",`<div class="widget-head"><h2 class="widget-title">${icon("calendar")}${fmt(first,{month:"long",year:"numeric"})}</h2>
-    <div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}${setup}</div></div>
-    <div class="month${full&&data?.connected?" with-entries":""}">${days}</div>${foot}`);
+    <div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}${setup}${add}</div></div>${legend}
+    <div class="month${full&&calendarData?.connected?" with-entries":""}">${days}</div>${foot}`);
 }
 async function loadCalendar(){
   if(!$("#calendar")||draft||document.hidden)return;
@@ -644,23 +660,112 @@ async function loadCalendar(){
 function showDay(day){
   const list=calendarData?.month===day.slice(0,7)?calendarData.events?.filter(entry=>entry.day===day):null;
   const title=fmt(new Date(day+"T12:00"),{weekday:"long",month:"long",day:"numeric",year:"numeric"});
-  const content=list?.length?list.map(entry=>`<div class="agenda-item"><time>${eventTime(entry)}</time><span>${memberTag(entry)}${safe(entry.title)}</span></div>`).join(""):
+  const content=list?.length?list.map(entry=>`<div class="agenda-item" ${memberStyle(entry.member)}>
+      <strong>${safe(entry.title)}</strong><time>${eventTime(entry,true)}</time>${memberTag(entry.member)}</div>`).join(""):
     `<p class="subtle">${safe(calendarData?.error||(!list?"Loading calendar…":"No events on this day."))}</p>`;
-  modal(title,`<div data-agenda="${day}">${content}</div>`);
+  modal(title,`<div data-agenda="${day}">
+    ${list?.length?`<p class="subtle">${list.length} event${list.length===1?"":"s"}</p>`:""}${content}
+    ${calendarData?.connected?`<button class="primary" data-act="addEvent" data-date="${day}">${icon("plus")}Add event</button>`:""}
+    </div>`,"agenda");
 }
 function calendarPost(route,body){
   return request("calendar/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 }
+function addEvent(day){
+  const {month,today}=calendarMonth(), members=calendarData.members;
+  day ||= today.startsWith(month)?today:month+"-01";
+  const hour=day===today?Math.min(23,Number(fmt(new Date(),{hour:"2-digit",hourCycle:"h23",timeZone:"America/New_York"}))+1):9;
+  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+  modal("Add Event",`<form id="event-form" autocomplete="off">
+    <div class="event-fields">
+      <label class="field">Title<input name="title" maxlength="1600" required placeholder="Event title"></label>
+      <label class="all-day">${icon("calendar")}All day<input type="checkbox" name="allDay" role="switch"></label>
+      <div class="event-dates">
+        <label class="field">Starts<input required type="date" name="date" value="${day}"></label>
+        <label class="field">Start time<input required type="time" name="time" value="${String(hour).padStart(2,"0")}:00"></label>
+        <label class="field">Ends<input required type="date" name="endDate" value="${day}"></label>
+        <label class="field">End time<input required type="time" name="endTime"></label>
+      </div>
+      <div class="durations" role="group" aria-label="Duration">
+        <button type="button" data-minutes="30">30 min</button><button type="button" data-minutes="60">1 hour</button>
+        <button type="button" data-minutes="120">2 hours</button>
+      </div>
+      <fieldset class="event-members"><legend>Assign to</legend>
+        ${members.map((member,i)=>`<label ${memberStyle(member)}><input type="radio" name="member" value="${i}" aria-label="${safe(member.name)}">${memberTag(member,true)}${safe(member.name)}</label>`).join("")}
+        <label><input type="radio" name="member" value="" checked>Unassigned</label>
+      </fieldset>
+    </div>
+    <p class="form-error" role="alert"></p>
+    <div class="form-actions"><button type="button" class="quiet" data-act="close">Cancel</button>
+      <button type="submit" class="primary">Add event</button></div>
+  </form>`,"event-panel");
+  const form=$("#event-form"), {date,time,endDate,endTime,allDay}=form.elements;
+  const buttons=$$("[data-minutes]",form);
+  let minutes=60;
+  function markDuration(duration){
+    buttons.forEach(button=>button.setAttribute("aria-pressed",Number(button.dataset.minutes)===duration));
+  }
+  function updateEnd(){
+    if(!date.value||!time.value||allDay.checked)return;
+    const end=new Date(date.valueAsNumber+time.valueAsNumber+minutes*60000).toISOString();
+    endDate.value=end.slice(0,10);
+    endTime.value=end.slice(11,16);
+    markDuration(minutes);
+  }
+  updateEnd();
+  buttons.forEach(button=>button.onclick=()=>{minutes=Number(button.dataset.minutes);updateEnd()});
+  allDay.onchange=()=>{
+    time.disabled=endTime.disabled=allDay.checked;
+    if(allDay.checked){
+      if(endTime.value==="00:00"&&endDate.value>date.value)endDate.valueAsNumber-=86400000;
+    }else updateEnd();
+  };
+  date.onchange=time.onchange=()=>{
+    if(allDay.checked)endDate.value=date.value;
+    else updateEnd();
+  };
+  endDate.onchange=endTime.onchange=()=>{
+    if(allDay.checked)return;
+    const duration=(endDate.valueAsNumber+endTime.valueAsNumber-date.valueAsNumber-time.valueAsNumber)/60000;
+    if(duration>0)minutes=duration;
+    markDuration(duration);
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const submit=$("[type=submit]",form), error=$(".form-error",form);
+    if(submit.disabled)return;
+    const values=Object.fromEntries(new FormData(form));
+    submit.disabled=true;
+    $(".event-fields",form).inert=true;
+    submit.textContent="Saving…";
+    error.textContent="";
+    try{
+      await calendarPost("events",{...values,id,allDay:allDay.checked,member:members[values.member]});
+    }catch(reason){
+      error.textContent=reason.message;
+      $(".event-fields",form).inert=false;
+      submit.disabled=false;
+      submit.textContent="Add event";
+      error.scrollIntoView({block:"nearest"});
+      return;
+    }
+    if(!form.isConnected)return loadCalendar();
+    const start=new Date(values.date+"T12:00"), now=new Date(calendarMonth().today+"T12:00");
+    monthOffset=(start.getFullYear()-now.getFullYear())*12+start.getMonth()-now.getMonth();
+    await loadCalendar();
+    if(form.isConnected)showDay(values.date);
+  };
+}
 function showReviews(){
   const reviews=calendarData.reviews;
   modal("Check dates",`<p class="subtle">${calendarAdmin?"Choose a date and optional time for each note.":"Open Calendar on the host Mac to set these dates."}</p>`+
-    reviews.map(item=>`<div class="review-item"><span>${memberTag(item)}<b>${safe(item.review)}</b><small>Received ${safe(item.received)}</small></span>
+    reviews.map(item=>`<div class="review-item"><span>${memberTag(item.member)}<b>${safe(item.review)}</b><small>Received ${safe(item.received)}</small></span>
       ${calendarAdmin?`<button class="text-btn" data-review="${item.id}">Set date</button>`:""}</div>`).join(""));
 }
 function reviewNote(id){
   const item=calendarData.reviews.find(entry=>entry.id===id);
   if(!item||!calendarAdmin)return;
-  modal("Set event date",`<form id="review-form">${memberTag(item)}
+  modal("Set event date",`<form id="review-form">${memberTag(item.member)}
     <label class="field">Title<input required name="title" maxlength="1600" value="${safe(item.review)}"></label>
     <label class="field">Date<input required name="date" type="date"></label>
     <label class="field">Time · Eastern, leave blank for all day<input name="time" type="time"></label>
@@ -1078,6 +1183,7 @@ document.addEventListener("click",async e=>{
     case "stopVideo":stopVideo();break;
     case "blinkRetry":loadBlink();break;
     case "calendarSetup":calendarSetup();break;
+    case "addEvent":addEvent(d.date);break;
     case "calendarMembers":calendarMembers();break;
     case "reviews":showReviews();break;
     case "next":case "prev":case "today":monthOffset=d.act==="today"?0:monthOffset+(d.act==="next"?1:-1);renderCalendar();loadCalendar();break;
