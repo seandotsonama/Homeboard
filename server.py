@@ -14,7 +14,7 @@ file = Path("/data/home.json")
 state_lock = threading.Lock()
 initial = {
     "revision": 0,
-    "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["news", 6], ["cameras", 6]]], "split": 50},
+    "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4]]], "split": 50},
     "place": {"name": "Bradenton, FL", "lat": 27.49893, "lon": -82.57482},
     "topic": "U.S.",
     "notes": [
@@ -24,6 +24,9 @@ initial = {
     ]
 }
 state = json.loads(file.read_text()) if file.exists() else initial
+if ("version" not in state["layout"] and
+        state["layout"]["rows"] == [initial["layout"]["rows"][0], [["news", 6], ["cameras", 6]]]):
+    state["layout"] = {**state["layout"], "rows": initial["layout"]["rows"]}
 feeds = {"U.S.": "world/us_and_canada", "World": "world", "Business": "business", "Technology": "technology", "Science": "science_and_environment"}
 cache = {}
 cache_lock = threading.Lock()
@@ -88,10 +91,12 @@ def valid_changes(changes):
             return False
         seen = set()
         for row in rows:
-            if not 1 <= len(row) <= 3 or abs(sum(w for _, w in row) - 12) > .01:
+            total = sum(w for _, w in row)
+            spare_third = len(row) == 2 and abs(total - 8) <= .01
+            if not 1 <= len(row) <= 3 or not (spare_third or abs(total - 12) <= .01):
                 return False
             for key, width in row:
-                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar") or not 3 <= width <= 12:
+                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer") or not 3 <= width <= 12:
                     return False
                 seen.add(key)
     return True
@@ -199,6 +204,8 @@ class Handler(SimpleHTTPRequestHandler):
             changes = payload["changes"]
             if not valid_changes(changes):
                 raise ValueError()
+            if "layout" in changes:
+                changes["layout"]["version"] = 2
             with state_lock:
                 revision = payload["revision"]
                 versions = state.get("versions", {key: state["revision"] for key in initial if state[key] != initial[key]})
