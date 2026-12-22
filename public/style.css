@@ -221,9 +221,10 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
 #board[data-view=calendar] .pair button{min-width:42px;min-height:42px}
 #board[data-view=calendar] .today-action{padding:0 1.2em;background:var(--soft);border-radius:2em}
 .new-event{margin-left:.5em;border-radius:2em}
-.calendar-members{display:flex;gap:clamp(7px,.85cqw,16px);flex:none;overflow:auto;padding:0 var(--pad) .7em;scrollbar-width:thin}
+.calendar-members{display:flex;gap:.5em;flex:none;overflow:auto;padding:0 var(--pad) .3em;font-size:clamp(14px,1.05cqw,20px);scrollbar-width:thin}
 .calendar-members>div,.event-members label{display:flex;align-items:center;gap:.55em;border-radius:2em;background:color-mix(in srgb,var(--member) 18%,var(--panel));padding:.34em .85em .34em .4em;font-weight:570}
-.calendar-members>div{flex:1 0 auto;font-size:clamp(15px,1.27cqw,26px)}
+.calendar-members>div{flex:none;gap:.4em;padding:.15em .7em .15em .2em}
+.calendar-members .member-tag{font-size:max(11px,.75em)}
 .calendar-members span{max-width:16ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :is(.calendar-members,.event-members,.cal-day) .member-tag{display:inline-grid;place-items:center;width:1.85em;height:1.85em;border-radius:50%;background:color-mix(in srgb,var(--member) 70%,#092638);color:white;flex:none;margin:0}
 :is(.calendar-members,.event-members,.cal-day) .member-tag::before{display:none}
@@ -263,8 +264,8 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
   #board[data-view=calendar] .pair{gap:0}
   #board[data-view=calendar] .new-event{padding:0;margin-left:4px;width:42px}
   .new-event span{display:none}
-  .calendar-members{padding-inline:12px;flex-wrap:wrap;max-height:98px}
-  .calendar-members>div{font-size:14px}
+  .calendar-members{padding-inline:8px;gap:4px;flex-wrap:wrap;max-height:98px}
+  .calendar-members>div{gap:3px;padding-inline:2px 5px}
   .with-entries b{font-size:16px;padding:0;justify-self:center}
   .with-entries .cal-day{padding:3px 1px}
   .with-entries .cal-day span{margin:0}
