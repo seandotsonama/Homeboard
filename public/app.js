@@ -461,14 +461,15 @@ document.addEventListener("input",e=>{
 function renderNotes(){
   const count=state.notes.length;
   const list=state.notes.map((note,i)=>`<button class="note" data-color="${note.color}" data-note="${i}">
-    ${note.pinned?icon("pin"):""}${memberTag(note.member)}<b>${safe(note.title)}</b>${note.text?`<span>${safe(note.text)}</span>`:""}</button>`).join("");
+    ${note.pinned?icon("pin"):""}${note.member?`${memberTag(note.member,true)}<small>${safe(note.member.name)}</small>`:""}
+    <b>${safe(note.title)}</b>${note.text?`<span>${safe(note.text)}</span>`:""}</button>`).join("");
   updateWidget("notes",titleBar("notes",btn("addNote","plus","New note","square colored admin"))+
     (count?`<div class="notes scroll">${list}</div>`:`<div class="empty">${icon("note")}No notes yet<button class="text-btn admin" data-act="addNote">Add a note</button></div>`));
 }
 function noteEditor(i){
   const old=state.notes[i];
   const note=old||{title:"",text:"",color:colors[state.notes.length%5],pinned:false};
-  const assignment=note.member?`<p class="note-owner">Assigned to ${memberTag(note.member)}</p>`:"";
+  const assignment=note.member?`<p class="note-owner">Assigned to ${memberTag(note.member,true)}${safe(note.member.name)}</p>`:"";
   if(screenOnly){
     modal(note.title,`${assignment}<p class="reader">${safe(note.text)}</p>`); return;
   }
@@ -731,7 +732,7 @@ const eventColors = {
   5:["Banana","#f6bf26"],6:["Tangerine","#f4511e"],7:["Peacock","#039be5"],8:["Graphite","#616161"],
   9:["Blueberry","#3f51b5"],10:["Basil","#0b8043"],11:["Tomato","#d50000"]
 };
-let calendarData, agendaData, calendarRequest=0;
+let calendarData, agendaData, calendarRequest=0, homeMembers=[];
 function calendarMonth(){
   const today=householdDate.format(new Date());
   const first=new Date(today.slice(0,7)+"-01T12:00");
@@ -758,6 +759,9 @@ function memberTag(member,compact=false){
   const {name}=member;
   const label=compact?name.split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("").toUpperCase():name;
   return `<i class="member-tag" ${memberStyle(member)} title="${safe(name)}">${safe(label)}</i>`;
+}
+function memberLabels(members){
+  return members.map(member=>`<div role="listitem" ${memberStyle(member)}>${memberTag(member,true)}<span>${safe(member.name)}</span></div>`).join("");
 }
 let upcomingData, upcomingRefresh;
 function renderUpcoming(){
@@ -805,8 +809,7 @@ function renderCalendar(){
   const events=data?.events||[], reviews=data?.reviews||[];
   const full=board.dataset.view==="calendar";
   const members=calendarData?.members||[];
-  const legend=full&&members.length?`<div class="calendar-members" role="list" aria-label="Calendar members">
-    ${members.map(member=>`<div role="listitem" ${memberStyle(member)}>${memberTag(member,true)}<span>${safe(member.name)}</span></div>`).join("")}</div>`:"";
+  const legend=full&&members.length?`<div class="calendar-members" role="list" aria-label="Calendar members">${memberLabels(members)}</div>`:"";
   const weekdays=full?["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]:[..."SMTWTFS"];
   const length=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
   const rows=Array.from({length},()=>[]);
@@ -1520,6 +1523,7 @@ function renderBoard(){
   mapWatch.disconnect();
   const view=board.dataset.view;
   $("#normal [data-page=home]").hidden=!view;
+  $("#normal .calendar-members").hidden=!!view;
   $('#normal [data-act="edit"]').hidden=!!view;
   document.title=view?pages[view][0]+" · Homeboard":"Homeboard";
   board.setAttribute("aria-label",view?pages[view][0]:"Home dashboard");
@@ -1820,8 +1824,13 @@ function refresh(){
 async function sync(){
   if(document.hidden||draft||panel.open||saving)return;
   try{
-    const latest=await request("state");
-    if(draft||panel.open||saving||latest.revision===state?.revision)return;
+    const {members,...latest}=await request("state");
+    if(draft||panel.open||saving)return;
+    if(JSON.stringify(members)!==JSON.stringify(homeMembers)){
+      homeMembers=members;
+      $("#normal .calendar-members").innerHTML=memberLabels(members);
+    }
+    if(latest.revision===state?.revision)return;
     const initial=!state;
     if(!initial&&latest.topic!==state.topic)stories=[];
     if(!initial&&JSON.stringify(latest.place)!==JSON.stringify(state.place)){weather=null;zoom=8}

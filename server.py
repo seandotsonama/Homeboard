@@ -225,7 +225,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
             return super().do_GET()
         if url.path == "/api/state":
-            return self.reply(state)
+            return self.reply({**state, "members": household_calendar.calendar_members()})
         if not url.path.startswith("/api/"):
             return super().do_GET()
         try:
