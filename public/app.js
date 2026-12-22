@@ -63,7 +63,7 @@ const safe = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;"
 const btn = (action, glyph, title, cls="square") => `<button type="button" class="${cls}" data-act="${action}" aria-label="${title}" title="${title}">${icon(glyph)}</button>`;
 const titleBar = (key, controls="") => `<div class="widget-head"><h2 class="widget-title">${icon(widgets[key][1])}${widgets[key][0]}</h2>${controls}</div>`;
 let state, draft, past=[], future=[], picked=null, weather, stories=[], frames=[], monthOffset=0;
-let toastID, searchID, saving=false, newsID=0, weatherID=0;
+let toastID, searchID, saving=false, newsID=0, weatherID=0, radarID=0;
 const topics=["U.S.","World","Business","Technology","Science"];
 const colors=["yellow","mint","blue","rose","lilac"];
 const onMac = ["127.0.0.1","localhost"].includes(location.hostname);
@@ -1601,13 +1601,16 @@ async function loadNews(){
   }catch{if(id===newsID)errorView("news")}
 }
 async function loadRadar(){
+  const id=++radarID;
   try{
     const data=await request("radar");
+    if(id!==radarID)return;
     if(!data.length)throw new Error();
     frames=data;frameIndex=frames.length-1;
     if($("#radar")&&!$("#radar .map"))renderRadar();
     frame();
   }catch{
+    if(id!==radarID)return;
     stopRadar();frames=[];errorView("radar");
   }
 }
@@ -2085,23 +2088,31 @@ function refresh(){
   if($("#news"))loadNews();
   if($("#radar")&&!radarTimer)loadRadar();
 }
+let disconnected=false;
 async function sync(){
   if(document.hidden||draft||panel.open||saving)return;
   try{
-    const {members,...latest}=await request("state");
+    const {members,...latest}=await request("state",{signal:AbortSignal.timeout(4000)});
     if(draft||panel.open||saving)return;
     if(JSON.stringify(members)!==JSON.stringify(homeMembers)){
       homeMembers=members;
       $("#normal .calendar-members").innerHTML=memberLabels(members);
     }
-    if(latest.revision===state?.revision)return;
-    const initial=!state;
-    if(!initial&&latest.topic!==state.topic)stories=[];
-    if(!initial&&JSON.stringify(latest.place)!==JSON.stringify(state.place)){weather=null;zoom=8}
-    state=latest;
-    if(initial&&linkedPages.includes(location.hash.slice(1))&&["/","/display"].includes(location.pathname))board.dataset.view=location.hash.slice(1);
-    if(initial&&location.pathname==="/editor")startEdit();else {renderBoard();refresh()}
+    if(latest.revision===state?.revision){
+      if(!disconnected)return;
+    }else{
+      const initial=!state;
+      if(!initial&&latest.topic!==state.topic)stories=[];
+      if(!initial&&JSON.stringify(latest.place)!==JSON.stringify(state.place)){weather=null;zoom=8}
+      state=latest;
+      if(initial&&linkedPages.includes(location.hash.slice(1))&&["/","/display"].includes(location.pathname))board.dataset.view=location.hash.slice(1);
+      if(initial&&location.pathname==="/editor")startEdit();else renderBoard();
+    }
+    disconnected=false;
+    if(!draft)refresh();
+    loadBlink();
   }catch(error){
+    disconnected=true;
     if(!state)board.innerHTML='<div class="empty">Waiting for Homeboard…</div>';
   }
 }
@@ -2109,7 +2120,6 @@ const openingSetup=location.pathname==="/calendar-setup", openingMembers=locatio
 if(openingMembers)board.dataset.view="settings";
 if(openingSetup||location.hash==="#calendar")board.dataset.view="calendar";
 clock();appearance();sync().then(()=>{
-  loadBlink();
   if(openingMembers){
     history.replaceState(null,"","/");
     calendarMembers();
