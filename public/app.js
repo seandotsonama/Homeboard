@@ -1499,6 +1499,53 @@ function controls(){
   $("#hint").textContent=picked?`Select another card to swap with ${widgets[picked][0]}.`:hint;
   $$(".widget").forEach(w=>w.classList.toggle("picked",w.id===picked));
 }
+function sleepSettings(){
+  const section=$("#sleep");
+  if(!section)return;
+  if(!window.fully?.getStringSetting||!window.fully?.setStringSetting){
+    section.innerHTML='<div>Sleep Mode needs Fully Kiosk’s JavaScript interface and permission to turn off this screen.</div>';
+    return;
+  }
+  const disabled=0,daily=8;
+  let raw,rules;
+  try{
+    raw=fully.getStringSetting("sleepSchedule");
+    rules=JSON.parse(raw||"[]");
+  }catch{
+    section.innerHTML='<div>Couldn’t read Sleep Mode from Fully Kiosk.</div>';
+    return;
+  }
+  const rule=rules?.[0];
+  if(!Array.isArray(rules)||rules.length>1||(rules.length&&(![disabled,daily].includes(rule?.dayOfWeek)||!rule.sleepTime||!rule.wakeupTime))){
+    section.innerHTML='<div>Manage this custom sleep schedule in Fully Kiosk → Power Settings.</div>';
+    return;
+  }
+  const toggle=$("#sleep-mode"),off=$("#screen-off"),on=$("#screen-on");
+  let enabled=rule?.dayOfWeek===daily;
+  toggle.setAttribute("aria-pressed",enabled);
+  off.value=rule?.sleepTime||"22:00";
+  on.value=rule?.wakeupTime||"07:00";
+  toggle.onclick=off.onchange=on.onchange=e=>{
+    if(!off.value||!on.value||off.value===on.value){
+      notify("Choose different times for screen off and screen on");
+      return renderSettings();
+    }
+    if(e.currentTarget===toggle)enabled=!enabled;
+    try{
+      if(fully.getStringSetting("sleepSchedule")!==raw){
+        notify("The schedule changed in Fully Kiosk. Check the new times.");
+        return renderSettings();
+      }
+      raw=JSON.stringify([{dayOfWeek:enabled?daily:disabled,sleepTime:off.value,wakeupTime:on.value}]);
+      fully.setStringSetting("sleepSchedule",raw);
+      if(fully.getStringSetting("sleepSchedule")!==raw)throw new Error();
+      toggle.setAttribute("aria-pressed",enabled);
+    }catch{
+      notify("Couldn’t save Sleep Mode. Check Fully Kiosk’s power settings.");
+      renderSettings();
+    }
+  };
+}
 function renderSettings(){
   board.innerHTML=`<div id="settings" class="scroll">
     <h1>${icon("gear")}Settings</h1>
@@ -1507,6 +1554,11 @@ function renderSettings(){
       <button data-act="theme">${icon("moon")}Dark mode<span class="switch"></span></button>
       <button data-act="fullscreen">${icon("full")}Full screen<span class="switch"></span></button>
     </section>
+    ${screenOnly&&(window.fully||typeof FullyKiosk!=="undefined")?`<section id="sleep" aria-label="Sleep Mode">
+      <button id="sleep-mode">${icon("alarm")}Sleep Mode<span class="switch"></span></button>
+      <label>${icon("moon")}Screen off<input id="screen-off" type="time" required></label>
+      <label>${icon("sun")}Screen on<input id="screen-on" type="time" required></label>
+    </section>`:""}
     ${screenOnly?"":`<h2>Shared across screens</h2>
     <section>
       <button data-act="edit">${icon("layout")}Home layout${icon("next")}</button>
@@ -1518,6 +1570,7 @@ function renderSettings(){
     </section>`}
   </div>`;
   appearance();
+  sleepSettings();
 }
 function renderBoard(){
   mapWatch.disconnect();
