@@ -266,7 +266,35 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
 .cal-day span{display:grid;place-items:center;position:relative;width:1.68em;height:1.68em;border-radius:50%;flex-shrink:0}
 .cal-day[aria-current] span{background:var(--button);color:var(--onbutton);font-weight:650}
 .cal-day small,.cal-day em{display:none}
-.has-event span::after{content:"";background:var(--accent);width:.32em;height:.32em;border-radius:50%;position:absolute;right:-.19em;top:.08em}
+.day-dots{position:absolute;right:-.19em;top:.08em;display:grid;gap:.1em}
+.day-dots i{width:.32em;height:.32em;border-radius:50%}
+.member-tag{display:inline-flex;align-items:center;gap:.46em;width:fit-content;max-width:100%;margin-right:.55em;font-size:.86em;font-style:normal;font-weight:650;color:var(--ink)}
+.member-tag::before{content:"";flex:none;width:.74em;height:.74em;border-radius:50%;background:var(--member);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 14%,transparent)}
+.agenda-item .member-tag,.review-item .member-tag,#review-form .member-tag{display:flex;margin-bottom:5px}
+#review-form .member-tag{margin-bottom:18px}
+.cal-next .member-tag{margin-right:0}
+.member-settings{width:min(680px,94vw)}
+#member-form>.subtle{line-height:1.5;margin-bottom:18px}
+.member-row{min-width:0;margin:0 0 14px;padding:18px;display:grid;grid-template-columns:1fr 1fr auto;gap:15px;align-items:end;border:1px solid var(--line);border-radius:18px}
+.member-row .field{margin:0;min-width:0}
+.member-row button{margin-bottom:7px;color:var(--muted)}
+.member-row button:hover{color:#cf493d}
+.member-colors{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.member-colors label{position:relative;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;cursor:pointer;background:var(--member)}
+.member-colors label:has(:checked){outline:2px solid var(--member);outline-offset:3px}
+.member-colors input{position:absolute;inset:0;margin:0;width:100%;height:100%;appearance:none;border-radius:50%;cursor:pointer}
+.member-colors input:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.member-colors svg{visibility:hidden;color:white;pointer-events:none;stroke-width:3}
+.member-colors input:checked+svg{visibility:visible}
+.member-colors input:is([value="2"],[value="4"],[value="5"],[value="7"])+svg{color:#112837}
+.member-colors output{color:var(--muted);font-size:14px;margin-left:auto}
+#member-form .form-actions{border-top:1px solid var(--line);padding-top:18px;margin-top:14px}
+@media (max-width:580px){
+  .member-row{grid-template-columns:minmax(0,1fr) auto;padding:14px;gap:12px}
+  .member-row button{grid-area:1/2}
+  .member-row .field:nth-child(2){grid-column:1/-1}
+  .member-colors{gap:12px}
+}
 .calendar-info,.cal-next{display:flex;align-items:center;gap:.7em;padding:.65em var(--pad);border-top:1px solid var(--line);font-size:clamp(13px,3.6cqw,18px);color:var(--muted)}
 .calendar-info{justify-content:center;line-height:1.35}
 .calendar-info .text-btn{white-space:normal}
@@ -289,9 +317,12 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
   .with-entries b{justify-self:start;padding-left:.72em}
   .with-entries .cal-day{border-radius:0;border-top:1px solid var(--line);justify-content:flex-start;align-items:start;padding:4px}
   .with-entries .cal-day small{max-width:100%;background:var(--tint);color:var(--button);border-radius:7px;font-size:clamp(13px,min(1.12cqw,2.12cqh),22px);font-weight:600;padding:.23em .45em}
+  .with-entries .cal-day small:has(.member-tag){color:var(--ink);background:color-mix(in srgb,var(--member) 18%,var(--panel));border-left:4px solid var(--member)}
+  .cal-day .member-tag{padding-right:.46em;border-right:1px solid color-mix(in srgb,var(--member) 65%,var(--ink));font-weight:700}
+  .cal-day .member-tag::before{display:none}
   .with-entries .cal-day small:first-of-type{display:block}
   .with-entries .cal-day em{display:block;position:absolute;top:.94em;left:3.4em;font-size:.64em;font-style:normal;font-weight:600;color:var(--accent)}
-  .with-entries .has-event span::after,.with-entries+.cal-next{display:none}
+  .with-entries .day-dots,.with-entries+.cal-next{display:none}
 }
 @container (min-width:680px) and (min-height:760px){
   .with-entries .cal-day small+small{display:block}

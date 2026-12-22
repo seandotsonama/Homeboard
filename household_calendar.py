@@ -27,6 +27,7 @@ months = {}
 sync_error = ""
 google_api = "https://www.googleapis.com/calendar/v3/calendars"
 scope = "https://www.googleapis.com/auth/calendar.app.created"
+event_colors = {str(i) for i in range(1, 12)}
 
 
 def save(**changes):
@@ -144,18 +145,42 @@ def configure_sms(body):
             re.fullmatch(r"SK[0-9a-fA-F]{32}", config["key"]) and config["secret"]):
         raise ValueError("Enter the Twilio account SID, restricted key SID and key secret.")
     config["number"] = phone(str(body.get("number", "")))
-    senders = {phone(n) for n in re.split(r"[,;\n]", str(body.get("senders", ""))) if n.strip()}
-    if not senders or config["number"] in senders:
-        raise ValueError("Enter the household mobile numbers separately from the Twilio number.")
     try:
         inbox(config)
     except (OSError, HTTPException, ValueError):
         raise ValueError("Could not read Twilio messages. Check the account, key and Messages list permission.")
-    connected = int(time.time())
-    previous = old["senders"] if all(old.get(k) == config[k] for k in ("account", "number")) else {}
-    config["senders"] = {n: previous.get(n, connected) for n in sorted(senders)}
     with lock:
+        if config["number"] in settings.get("members", {}):
+            raise ValueError("The Twilio number cannot be a family member’s number.")
+        same = all(old.get(k) == config[k] for k in ("account", "number"))
+        config["since"] = old["since"] if same else int(time.time())
         save(twilio=config)
+    wake.set()
+
+
+def configure_members(body):
+    rows = body.get("members")
+    if not isinstance(rows, list):
+        raise ValueError("Enter the calendar members.")
+    members = {}
+    now = int(time.time())
+    with lock:
+        previous = settings.get("members", {})
+        for row in rows:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ("name", "number", "color")):
+                raise ValueError("Enter a name, mobile number and color for each person.")
+            number = phone(row["number"])
+            name = row["name"].strip()
+            if not 1 <= len(name) <= 40 or sum(c.isdigit() for c in name) >= 7:
+                raise ValueError("Use a display name of up to 40 characters without a phone number.")
+            if number in members:
+                raise ValueError("Two people have the same number. Use a different mobile number for each person.")
+            if number == settings.get("twilio", {}).get("number"):
+                raise ValueError("Use the person’s mobile number instead of the Twilio number.")
+            if row["color"] not in event_colors:
+                raise ValueError("Choose a calendar color for each person.")
+            members[number] = {"name": name, "color": row["color"], "since": previous.get(number, {}).get("since", now)}
+        save(members=members)
     wake.set()
 
 
@@ -244,8 +269,11 @@ def parse_note(text, today):
 
 def receive_messages():
     config = settings["twilio"]
+    members = settings.get("members")
+    if not members:
+        return
     cursor = None
-    since = max(min(config["senders"].values()), settings.get("last_batch", 0) - 86400)
+    since = max(config["since"], settings.get("last_batch", 0) - 86400)
     seen = {k: v for k, v in settings.get("seen", {}).items() if v >= since}
     batch = {}
     started = int(time.time())
@@ -260,8 +288,8 @@ def receive_messages():
             if timestamp < since:
                 cursor = None
                 continue
-            approved = config["senders"].get(message["from"])
-            if approved is None or timestamp < approved or message["status"] != "received":
+            member = members.get(message["from"])
+            if not member or timestamp < member["since"] or message["status"] != "received":
                 continue
             text = (message["body"] or "").strip()
             if not text or text.upper() in ("STOP", "STOPALL", "UNSUBSCRIBE", "END", "CANCEL", "QUIT",
@@ -273,11 +301,13 @@ def receive_messages():
             seen[key] = timestamp
             day = received.astimezone(zone).date()
             batch[key] = parse_note(text, day) or {"review": text, "received": day.isoformat()}
+            if member["name"]:
+                batch[key]["member"] = {"name": member["name"], "color": member["color"]}
         if not cursor:
             break
     if batch:
         with lock:
-            if config is settings["twilio"]:
+            if config is settings["twilio"] and members is settings["members"]:
                 save(queue={**settings.get("queue", {}), **batch}, seen=seen, last_batch=started)
 
 
@@ -285,8 +315,14 @@ def post_events():
     for key, item in list(settings.get("queue", {}).items()):
         if "review" in item:
             continue
+        payload = {"id": key, **item}
+        member = payload.pop("member", None)
+        if member:
+            payload["colorId"] = member["color"]
+            payload["extendedProperties"] = {"private": {"homeboardName": member["name"],
+                                                         "homeboardColor": member["color"]}}
         try:
-            google(access_token(), events_path(), {"id": key, **item})
+            google(access_token(), events_path(), payload)
         except HTTPError as error:
             with error:
                 if error.code != 409 or not any(detail.get("reason") == "duplicate"
@@ -321,6 +357,12 @@ def poll():
 def start():
     if store.exists():
         settings.update(json.loads(store.read_text()))
+        config = settings.get("twilio", {})
+        if "senders" in config:
+            senders = config.pop("senders")
+            config["since"] = min(senders.values())
+            settings["members"] = {number: {"name": "", "color": "", "since": since}
+                                   for number, since in senders.items()}
     threading.Thread(target=poll, daemon=True).start()
 
 
@@ -337,6 +379,8 @@ def resolve(body):
         queue = settings.get("queue", {}).copy()
         if "review" not in queue.get(key, {}):
             raise ValueError("This note has already been reviewed.")
+        if "member" in queue[key]:
+            item["member"] = queue[key]["member"]
         queue[key] = item
         save(queue=queue)
     wake.set()
@@ -347,7 +391,7 @@ def load_month(first):
     params = {"timeMin": datetime.combine(first, datetime.min.time(), zone).isoformat(),
               "timeMax": datetime.combine(after, datetime.min.time(), zone).isoformat(),
               "singleEvents": "true", "timeZone": zone.key, "maxResults": 2500,
-              "fields": "nextPageToken,items(status,summary,start,end)"}
+              "fields": "nextPageToken,items(status,summary,start,end,extendedProperties/private)"}
     entries = []
     while True:
         result = google(access_token(), events_path() + "?" + urlencode(params))
@@ -366,9 +410,14 @@ def load_month(first):
                 last = max(day, (datetime.fromisoformat(end["dateTime"]).astimezone(zone)
                                  - timedelta(microseconds=1)).date())
             current = max(day, first)
+            props = item.get("extendedProperties", {}).get("private", {})
+            name, color = props.get("homeboardName"), props.get("homeboardColor")
             while current <= last and current < after:
-                entries.append({"day": current.isoformat(), "time": clock if current == day else "",
-                                "title": item.get("summary") or "Untitled event"})
+                entry = {"day": current.isoformat(), "time": clock if current == day else "",
+                         "title": item.get("summary") or "Untitled event"}
+                if name and color in event_colors:
+                    entry["member"] = {"name": name, "color": color}
+                entries.append(entry)
                 current += timedelta(days=1)
         if not result.get("nextPageToken"):
             return sorted(entries, key=lambda entry: (entry["day"], entry["time"], entry["title"]))
@@ -402,4 +451,5 @@ def setup_data():
     config = settings.get("twilio", {})
     return {"connected": "google" in settings, "account": config.get("account", ""),
             "key": config.get("key", ""), "number": config.get("number", ""),
-            "senders": list(config.get("senders", {})), "error": sync_error}
+            "members": [{"number": number, "name": m["name"], "color": m["color"]}
+                        for number, m in settings.get("members", {}).items()], "error": sync_error}
