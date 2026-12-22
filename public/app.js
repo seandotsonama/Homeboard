@@ -1186,22 +1186,23 @@ async function calendarSetup(result){
 const timerAlert=$("#timer-alert"), enableSound=$("#timer-enable");
 const timers=[null,null];
 const ringLimit=3*60*1000;
+const marimbaStart=3.52;
 const numberOffsets=[
-  0,0.61,1.21,1.85,2.45,3.08,3.66,4.36,4.92,5.57,6.21,6.99,7.65,
-  8.54,9.42,10.32,11.25,12.23,12.96,13.8,14.48,15.36,16.23,17.1,18.01,18.91,
-  19.81,20.73,21.55,22.36,23.03,23.96,24.88,25.83,26.74,27.7,28.64,29.56,30.42,
-  31.38,32.05,33.06,33.99,34.94,35.89,36.84,37.78,38.72,39.59,40.51,41.17,42.04,
-  42.99,43.97,44.9,45.83,46.77,47.75,48.61,49.5,50.24,51.17,52.13,53.09,54.05,
-  54.98,55.97,56.96,57.86,58.78,59.55,60.52,61.48,62.46,63.46,64.48,65.51,66.55,
-  67.48,68.42,69.05,69.98,70.87,71.8,72.69,73.59,74.5,75.42,76.23,77.12,77.86,
-  78.79,79.73,80.68,81.62,82.57,83.57,84.57,85.45,86.38
+  0,0.43,0.96,1.48,2.23,2.78,3.37,3.87,4.31,4.83,5.34,5.87,6.3,
+  6.86,7.57,8.24,9.0,9.71,10.38,10.98,11.5,12.21,12.95,13.74,14.61,15.42,
+  16.31,17.1,17.76,18.58,19.08,19.82,20.51,21.24,22.06,22.89,23.85,24.61,25.25,
+  25.9,26.54,27.3,28.05,28.8,29.69,30.5,31.38,32.14,32.83,33.57,34.06,34.78,
+  35.5,36.25,37.13,37.98,38.89,39.66,40.28,41.0,41.62,42.51,43.4,44.28,45.28,
+  46.28,47.32,48.26,49.03,49.97,50.55,51.4,52.33,53.17,54.12,55.17,56.2,57.08,
+  57.85,58.72,59.3,60.01,60.74,61.44,62.32,63.14,64.01,64.75,65.46,66.2,66.74,
+  67.49,68.21,69.01,69.83,70.67,71.6,72.47,73.15,73.95
 ];
-const presetClips={1:[86.38,88.45],5:[88.45,90.63],10:[90.63,92.69],15:[92.69,94.93],30:[94.93,97.11]};
-const hourClips={one:[97.11,97.78],many:[97.78,98.55],last:[99.99,101.77]};
-const minuteClips={one:[98.55,99.24],many:[99.24,99.99],last:[101.77,103.51]};
-const secondClips={last:[103.51,105.29]};
+const presetClips={1:[73.95,75.74],5:[75.74,78.39],10:[78.39,80.54],15:[80.54,82.9],30:[82.9,85.01]};
+const hourClips={one:[85.01,85.68],many:[85.68,86.28],last:[87.47,89.09]};
+const minuteClips={one:[86.28,86.69],many:[86.69,87.47],last:[89.09,90.63]};
+const secondClips={last:[90.63,92.82]};
 const announcements=new Map();
-let nextTimer, timerTick, audio, chime, chimeLoading, ringing, ringTime, soundTest, voice;
+let nextTimer, timerTick, audio, chime, chimeLoading, ringing, soundTest, voice;
 const digits=n=>String(n).padStart(2,"0");
 const alarmDay=date=>date.toDateString()===new Date().toDateString()?"Today":"Tomorrow";
 function timerText(ms){
@@ -1236,7 +1237,7 @@ async function announceTimer(timer){
     voice=null;
     return notify("Timer started. Voice unavailable.");
   }
-  if(!timers.includes(timer)||timer.end<=Date.now()||audio.state!=="running")return;
+  if(!timers.includes(timer)||timer.end<=Date.now()||timerAlert.open||audio.state!=="running")return;
   const preset=presetClips[timer.duration/60000];
   const parts=[];
   if(preset)parts.push(preset);
@@ -1262,24 +1263,30 @@ async function announceTimer(timer){
   announcements.set(timer,{sources,until:startAt+.15});
   sources.at(-1).onended=()=>announcements.delete(timer);
 }
-function playChime(repeat,start=0){
+function playChime(repeat,start=0,offset=0){
   const source=audio.createBufferSource();
   source.buffer=chime;source.loop=repeat;
+  source.loopStart=marimbaStart;
+  source.loopEnd=chime.duration;
   source.connect(audio.destination);
-  source.start(Math.max(0,start));
+  source.start(Math.max(0,start),offset);
   if(repeat)source.stop(start+ringLimit/1000);
   return source;
 }
 function syncSound(alarm,now){
   const ready=audio?.state==="running"&&chime;
   const target=alarm&&ready?audio.currentTime+(alarm.end-now)/1000:null;
-  if(ringing&&(target===null||Math.abs(target-ringTime)>.25)){
-    ringing.stop();
+  if(ringing&&(target===null||ringing.timer!==alarm||Math.abs(target-ringing.time)>.25)){
+    ringing.source.stop();
     ringing=null;
   }
   if(target!==null&&!ringing){
-    ringTime=target;
-    ringing=playChime(true,target);
+    const offset=clamp((now-(alarm.alertedAt??now))/1000,0,marimbaStart);
+    ringing={timer:alarm,time:target,source:playChime(true,target,offset)};
+  }
+  if(target!==null&&alarm.end<=now&&!alarm.alertedAt){
+    alarm.alertedAt=now;
+    sessionStorage.setItem("homeboard-timer",JSON.stringify(timers));
   }
   enableSound.hidden=!alarm||timerAlert.open||(audio?.state==="running"&&!!chimeLoading);
   if(timerAlert.open){
@@ -1302,11 +1309,6 @@ function addTimer({duration,end}){
 function updateTimers(){
   if(timers.some(Boolean))sessionStorage.setItem("homeboard-timer",JSON.stringify(timers));
   else sessionStorage.removeItem("homeboard-timer");
-  for(const [timer,{sources}] of announcements){
-    if(timers.includes(timer))continue;
-    for(const source of sources)source.stop();
-    announcements.delete(timer);
-  }
   if(timers.some(t=>t?.end)){
     try{prepareSound()}catch{notify("Sound is unavailable on this screen")}
   }
@@ -1320,6 +1322,11 @@ function tickTimer(){
   const alarm=pending.find(t=>t.end+ringLimit>now);
   nextTimer=pending[0];
   if(nextTimer?.end+ringLimit<=now&&pending[1]?.end<=now)nextTimer=pending[1];
+  for(const [timer,{sources}] of announcements){
+    if(timers.includes(timer)&&nextTimer.end>now)continue;
+    for(const source of sources)source.stop();
+    announcements.delete(timer);
+  }
   if(nextTimer?.end<=now){
     $("#timer-message").textContent=nextTimer.duration?"Time’s up":shortTime(new Date(nextTimer.end));
     if(!timerAlert.open){
@@ -1481,7 +1488,7 @@ function timerPopup(){
       if(!chime){status.textContent="Marimba unavailable. Try again.";return}
       soundTest?.stop();
       const test=soundTest=playChime(false);
-      status.textContent="Listen for Marimba.";
+      status.textContent="Listen for HAL, then Marimba.";
       test.onended=()=>{if(soundTest===test)status.textContent="Keep Homeboard open on this screen."};
     }catch{status.textContent="Sound is unavailable on this screen."}
   };
