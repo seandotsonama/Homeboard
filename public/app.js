@@ -11,7 +11,7 @@ const widgets = {
   timer:["Timer","timer","Two countdowns or alarms on this screen"],
   news:["Top stories","news","Headlines by topic from BBC News"],
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
-  calendar:["Calendar","calendar","Browse the days of each month"]
+  calendar:["Calendar","calendar","Household events and notes by text"]
 };
 const pages={
   home:["Home","home"],calendar:widgets.calendar,music:["Music","music"],weather:["Weather","weather"],radar:widgets.radar,
@@ -665,13 +665,147 @@ async function showCamera(id){
   toggle.dataset.camera=id;toggle.textContent="Try live";
   loadBlink();
 }
+const householdDate = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
+const calendarAdmin = onMac&&!screenOnly;
+let calendarData, calendarRequest=0;
+function calendarMonth(){
+  const today=householdDate.format(new Date());
+  const first=new Date(today.slice(0,7)+"-01T12:00");
+  first.setMonth(first.getMonth()+monthOffset);
+  return {today,first,month:first.getFullYear()+"-"+String(first.getMonth()+1).padStart(2,"0")};
+}
+function eventTime(entry){
+  return entry.time?shortTime(new Date("2000-01-01T"+entry.time)):"All day";
+}
 function renderCalendar(){
-  const now=new Date(), month=new Date(now.getFullYear(),now.getMonth()+monthOffset,1);
-  const length=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
-  const weekdays=board.dataset.view==="calendar"?["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]:[..."SMTWTFS"];
-  const days=weekdays.map(d=>`<b>${d}</b>`).join("")+"<i></i>".repeat(month.getDay())+
-    Array.from({length},(_,i)=>`<span class="${!monthOffset&&i+1===now.getDate()?"today":""}">${i+1}</span>`).join("");
-  updateWidget("calendar",`<div class="widget-head"><h2 class="widget-title">${icon("calendar")}${fmt(month,{month:"long",year:"numeric"})}</h2><div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}</div></div><div class="month">${days}</div>`);
+  if(!$("#calendar"))return;
+  const {first,month,today}=calendarMonth();
+  const data=calendarData?.month===month?calendarData:null;
+  const events=data?.events||[], reviews=data?.reviews||[];
+  const full=board.dataset.view==="calendar";
+  const weekdays=full?["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]:[..."SMTWTFS"];
+  const length=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+  const days=weekdays.map(d=>`<b>${d}</b>`).join("")+"<i></i>".repeat(first.getDay())+
+    Array.from({length},(_,i)=>{
+      const day=month+"-"+String(i+1).padStart(2,"0"), list=events.filter(item=>item.day===day);
+      const label=fmt(new Date(day+"T12:00"),{dateStyle:"full"})+(list.length?`, ${list.length} event${list.length===1?"":"s"}`:"");
+      const chips=list.slice(0,2).map(item=>`<small>${item.time?safe(eventTime(item))+" · ":""}${safe(item.title)}</small>`).join("");
+      return `<button class="cal-day${list.length?" has-event":""}" data-day="${day}" aria-label="${safe(label)}" ${day===today?'aria-current="date"':""}>
+        <span>${i+1}</span>${chips}${list.length>1?`<em data-more="${list.length>2?"+"+(list.length-2):""}">+${list.length-1}</em>`:""}</button>`;
+    }).join("");
+  const next=events.find(item=>item.day>=today)||events[0];
+  const status=data?.error||(data?.waiting?`${data.waiting} waiting to sync`:"");
+  const review=reviews.length?`<button class="review-count" data-act="reviews">${reviews.length} to review</button>`:"";
+  const setup=calendarAdmin&&full?btn("calendarSetup","gear","Calendar settings"):"";
+  const notice=calendarAdmin&&data&&!data.connected&&full?'<button data-act="calendarSetup" class="text-btn">Connect Google Calendar and Twilio</button>':"";
+  const foot=status||review||notice?`<div class="calendar-info" role="status">${review}${status?`<span>${safe(status)}</span>`:notice}</div>`:
+    next?`<button class="cal-next" data-day="${next.day}"><strong>${next.day===today?"Today":fmt(new Date(next.day+"T12:00"),{month:"short",day:"numeric"})}</strong><span>${safe(next.title)}</span><time>${eventTime(next)}</time></button>`:"";
+  updateWidget("calendar",`<div class="widget-head"><h2 class="widget-title">${icon("calendar")}${fmt(first,{month:"long",year:"numeric"})}</h2>
+    <div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}${setup}</div></div>
+    <div class="month${full&&data?.connected?" with-entries":""}">${days}</div>${foot}`);
+}
+async function loadCalendar(){
+  if(!$("#calendar")||draft||document.hidden)return;
+  const {month,today}=calendarMonth(), id=++calendarRequest;
+  let data;
+  try{data=await request("calendar?month="+month)}
+  catch{data={...(calendarData?.month===month?calendarData:{}),error:"Calendar unavailable. Retrying…"}}
+  if(id!==calendarRequest||!$("#calendar")||month!==calendarMonth().month)return;
+  const next={...data,month,today};
+  if(JSON.stringify(next)===JSON.stringify(calendarData))return;
+  calendarData=next;
+  renderCalendar();
+  const selected=$("#panel [data-agenda]")?.dataset.agenda;
+  if(selected&&panel.open)showDay(selected);
+}
+function showDay(day){
+  const list=calendarData?.month===day.slice(0,7)?calendarData.events?.filter(entry=>entry.day===day):null;
+  const title=fmt(new Date(day+"T12:00"),{weekday:"long",month:"long",day:"numeric",year:"numeric"});
+  const content=list?.length?list.map(entry=>`<div class="agenda-item"><time>${eventTime(entry)}</time><span>${safe(entry.title)}</span></div>`).join(""):
+    `<p class="subtle">${safe(calendarData?.error||(!list?"Loading calendar…":"No events on this day."))}</p>`;
+  modal(title,`<div data-agenda="${day}">${content}</div>`);
+}
+function calendarPost(route,body){
+  return request("calendar/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+}
+function showReviews(){
+  const reviews=calendarData.reviews;
+  modal("Check dates",`<p class="subtle">${calendarAdmin?"Choose a date and optional time for each note.":"Open Calendar on the host Mac to set these dates."}</p>`+
+    reviews.map(item=>`<div class="review-item"><span><b>${safe(item.review)}</b><small>Received ${safe(item.received)}</small></span>
+      ${calendarAdmin?`<button class="text-btn" data-review="${item.id}">Set date</button>`:""}</div>`).join(""));
+}
+function reviewNote(id){
+  const item=calendarData.reviews.find(entry=>entry.id===id);
+  if(!item||!calendarAdmin)return;
+  modal("Set event date",`<form id="review-form">
+    <label class="field">Title<input required name="title" maxlength="1600" value="${safe(item.review)}"></label>
+    <label class="field">Date<input required name="date" type="date"></label>
+    <label class="field">Time · Eastern, leave blank for all day<input name="time" type="time"></label>
+    <p class="form-error" role="alert"></p>
+    <div class="form-actions"><button type="button" class="quiet" data-act="reviews">Back</button><button class="primary">Add to calendar</button></div></form>`);
+  $("#review-form").onsubmit=async e=>{
+    e.preventDefault();
+    const form=e.currentTarget;
+    e.submitter.disabled=true;
+    try{
+      await calendarPost("review",{id,...Object.fromEntries(new FormData(form))});
+      if(form.isConnected)panel.close();
+      notify("Date saved. Syncing with Google Calendar…");loadCalendar();
+    }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
+  };
+}
+async function calendarSetup(result){
+  if(!calendarAdmin)return;
+  let config;
+  try{config=await request("calendar/setup")}catch(error){notify(error.message);return}
+  const message={connected:"Google Calendar connected.",expired:"Sign-in expired or was cancelled. Try again.",
+    failed:"Could not connect. Check that the Calendar API is enabled and sign in with the calendar owner’s account."}[result];
+  modal("Household calendar",`<div class="calendar-setup">
+    ${message?`<p class="cal-result" role="status">${safe(message)}</p>`:""}
+    <form id="google-form">
+      <h3>Google Calendar</h3>
+      <p>${config.connected?`Household is connected. In <a href="https://calendar.google.com/calendar/u/0/r/settings" target="_blank" rel="noopener">Google Calendar settings</a>, share Household with family members and allow them to edit events.`:
+        `Enable the <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Calendar API</a> and create a <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Desktop app OAuth client</a>. Sign in to create a separate Household calendar. Homeboard only requests access to calendars it creates.`}</p>
+      <details ${config.connected?"":"open"}><summary>${config.connected?"Reconnect Google":"Connect the calendar owner"}</summary>
+      <p>For ongoing access, use an In production OAuth app. Google expires Calendar access after seven days for external apps in Testing.</p>
+      <label class="field">Desktop app JSON<input name="client" type="file" accept=".json,application/json" required></label>
+      <button class="secondary">Sign in with Google</button></details><p class="form-error" role="alert"></p>
+    </form>
+    <form id="sms-form" autocomplete="off">
+      <h3>Twilio texts</h3>
+      <p>In <a href="https://console.twilio.com/" target="_blank" rel="noopener">Twilio</a>, add your number to a Messaging Service and choose “Receive the message”. Grant the restricted key only <code>twilio/messaging/messages/list</code>.</p>
+      <label class="field">Twilio number<input required name="number" type="tel" placeholder="+1 555 010 0100" value="${safe(config.number)}"></label>
+      <label class="field">Approved household numbers · one per line<textarea required name="senders" rows="2" placeholder="+1 555 010 0101">${safe(config.senders.join("\n"))}</textarea></label>
+      <label class="field">Account SID<input required name="account" placeholder="AC…" value="${safe(config.account)}"></label>
+      <label class="field">Restricted key SID<input required name="key" placeholder="SK…" value="${safe(config.key)}"></label>
+      <label class="field">Key secret<input type="password" autocomplete="new-password" name="secret" ${config.key?'placeholder="Leave blank to keep the saved key"':"required"}></label>
+      <p>New texts are checked every 30 seconds. Dates use Eastern time. Homeboard sends no replies. Twilio may respond to keywords like STOP or HELP.</p>
+      <p class="form-error" role="alert">${safe(config.error)}</p>
+      <div class="form-actions"><button type="button" data-act="close" class="quiet">Close</button><button class="primary">Save Twilio</button></div>
+    </form></div>`);
+  $("#google-form").onsubmit=async e=>{
+    e.preventDefault();
+    const form=e.currentTarget;
+    e.submitter.disabled=true;
+    try{
+      const json=JSON.parse(await form.elements.client.files[0].text());
+      const {url}=await calendarPost("google",{installed:json.installed});
+      if(form.isConnected)location.assign(url);
+    }catch(error){
+      $(".form-error",form).textContent=error instanceof SyntaxError?"Select the JSON file from Google Cloud.":error.message;
+      e.submitter.disabled=false;
+    }
+  };
+  $("#sms-form").onsubmit=async e=>{
+    e.preventDefault();
+    const form=e.currentTarget;
+    e.submitter.disabled=true;
+    try{
+      await calendarPost("twilio",Object.fromEntries(new FormData(form)));
+      if(form.isConnected)panel.close();
+      notify(config.connected?"Twilio connected. Ready for new texts.":"Twilio saved. Connect Google to sync events.");loadCalendar();
+    }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
+  };
 }
 const timerAlert=$("#timer-alert"), enableSound=$("#timer-enable");
 const timers=[null,null];
@@ -1002,6 +1136,7 @@ function renderSettings(){
       <button data-act="edit">${icon("layout")}Home layout${icon("next")}</button>
       <button data-act="location">${icon("location")}Weather location<small>${safe(state.place.name)}</small>${icon("next")}</button>
       <div>${icon("news")}News topic${topicSelector()}</div>
+      ${onMac?`<a href="/calendar-setup">${icon("calendar")}Household calendar${icon("next")}</a>`:""}
       ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
     </section>`}
   </div>`;
@@ -1191,7 +1326,7 @@ function openPage(page){
   panel.close();
   if(page===(board.dataset.view||"home"))return;
   stopRadar();
-  if(page==="music"||location.hash==="#music")history.replaceState(null,"",location.pathname+(page==="music"?"#music":""));
+  if(page==="music"||location.hash==="#music"||location.hash==="#calendar")history.replaceState(null,"",location.pathname+(page==="music"?"#music":""));
   if(page==="home")delete board.dataset.view;else board.dataset.view=page;
   renderBoard();refresh();loadBlink();
   window.scrollTo(0,0);
@@ -1224,6 +1359,8 @@ document.addEventListener("click",async e=>{
   }
   if(d.hide)return toggleWidget(d.hide);
   if(d.toggle){toggleWidget(d.toggle);chooser();return}
+  if(d.day)return showDay(d.day);
+  if(d.review)return reviewNote(d.review);
   if(d.note!==undefined)return noteEditor(Number(d.note));
   if(d.camera!==undefined)return showCamera(d.camera);
   if(d.camPage){cameraPage+=Number(d.camPage);renderCameras();return}
@@ -1259,7 +1396,9 @@ document.addEventListener("click",async e=>{
     case "blinkDisconnect":confirmDisconnect();break;
     case "stopVideo":stopVideo();break;
     case "blinkRetry":loadBlink();break;
-    case "next":case "prev":case "today":monthOffset=d.act==="today"?0:monthOffset+(d.act==="next"?1:-1);renderCalendar();break;
+    case "calendarSetup":calendarSetup();break;
+    case "reviews":showReviews();break;
+    case "next":case "prev":case "today":monthOffset=d.act==="today"?0:monthOffset+(d.act==="next"?1:-1);renderCalendar();loadCalendar();break;
     case "edit":startEdit();break;
     case "widgets":chooser();break;
     case "reset":revise(()=>draft=structuredClone(defaults));break;
@@ -1272,6 +1411,7 @@ document.addEventListener("click",async e=>{
   }
 });
 function refresh(){
+  loadCalendar();
   if($("#weather"))loadWeather();
   if($("#news"))loadNews();
   if($("#radar")&&!radarTimer)loadRadar();
@@ -1291,7 +1431,17 @@ async function sync(){
     if(!state)board.innerHTML='<div class="empty">Waiting for Homeboard…</div>';
   }
 }
-clock();appearance();sync().then(loadBlink);
+const openingSetup=location.pathname==="/calendar-setup";
+if(openingSetup||location.hash==="#calendar")board.dataset.view="calendar";
+clock();appearance();sync().then(()=>{
+  loadBlink();
+  if(openingSetup){
+    const result=new URLSearchParams(location.search).get("google");
+    history.replaceState(null,"","/#calendar");
+    calendarSetup(result);
+  }
+});
+setInterval(()=>{if(!panel.open||$("#panel [data-agenda]"))loadCalendar()},30000);
 setInterval(()=>{if(!document.hidden&&!draft&&$("#cameras")&&!viewing)loadBlink()},30000);
 document.addEventListener("fullscreenchange",appearance);
 document.addEventListener("visibilitychange",()=>{
