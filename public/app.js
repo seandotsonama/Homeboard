@@ -139,33 +139,115 @@ function describe(code,day){
 function skyIcon(code,day){
   const label=describe(code,day);
   let sky="";
-  if(code<3)sky=day?'<g fill="#ffbd3b" stroke="#efa22b" stroke-width="1.3"><circle cx="20" cy="17" r="8.5"/><path stroke-width="2.4" d="M20 3v2m0 24v2M6 17h2m24 0h2M10 7l1.6 1.6m16.8 16.8L30 27M10 27l1.6-1.6M28.4 8.6 30 7" /></g>':'<path fill="#7e99d1" d="M23 4A13 13 0 1 0 33 24 13 13 0 0 1 23 4Z"/><path fill="#ffbc37" d="m29 6 1.6 4 4 1.6-4 1.6L29 17l-1.6-3.8-4-1.6 4-1.6Z"/>';
+  if(code<3)sky=day?'<circle fill="#ffd34e" cx="20" cy="18" r="9.5"/><path stroke="#ffd34e" stroke-width="2.6" d="M20 2v3m0 26v3M4 18h3m26 0h3M8.7 6.7l2.1 2.1m18.4 18.4 2.1 2.1m-22.6 0 2.1-2.1M29.2 8.8l2.1-2.1"/>':'<path fill="var(--cloud,#789ac3)" d="M16 3a15 15 0 1 0 19 20A15 15 0 0 1 16 3Z"/><path fill="#ffdc77" d="m28 3 1.8 5.2L35 10l-5.2 1.8L28 17l-1.8-5.2L21 10l5.2-1.8Z"/>';
   let cloud="";
   if(code>0){
-    if(code===3)cloud='<path fill="#95b4c8" d="M10 20a5 5 0 1 1 0-10 7.6 7.6 0 0 1 14.9 2A4 4 0 0 1 25 20Z"/>';
-    cloud+='<path fill="#cee0ee" stroke="#92b1c6" stroke-width="1.3" d="M9 26a5.7 5.7 0 0 1-.4-11.4 9.4 9.4 0 0 1 18.1 1.3A5.2 5.2 0 1 1 28 26Z"/>';
-    if(code<3){cloud=`<g transform="translate(10 9) scale(.82)">${cloud}</g>`;sky=`<g transform="translate(-2 -1) scale(.82)">${sky}</g>`}
-    if(code>=45&&code<50)cloud+='<path stroke="#8eadbe" stroke-width="2" d="M9 29h18m-13 3h17"/>';
-    else if(code>=95)cloud+='<path fill="#e9a41e" d="m22 20-8 9h5l-2 6 9-10h-6Z"/>';
-    else if(code>=50)cloud+='<path stroke="#479bda" stroke-width="2.5" d="m12 29-1 3m9-3-1 3m9-3-1 3"/>';
+    cloud='<path fill="var(--cloud,#92b2cf)" d="M10 24a7 7 0 0 1-.6-14 10.5 10.5 0 0 1 20.2 1A6.5 6.5 0 1 1 31 24Z"/>';
+    if(code<3){
+      sky=`<g transform="translate(8 0) scale(.76)">${sky}</g>`;
+      cloud=`<g transform="translate(0 11) scale(.82)">${cloud}</g>`;
+    }else if(code===3)cloud=`<g transform="translate(10 1) scale(.77)" opacity=".55">${cloud}</g><g transform="translate(-1 7) scale(.93)">${cloud}</g>`;
+    else if(code<50)cloud+='<path stroke="var(--cloud,#92b2cf)" stroke-width="2.2" d="M6 28h26M12 33h23"/>';
+    else if(code>=95)cloud+='<path fill="#ffcc3d" d="m22 17-9 11h6l-2 8 11-13h-7Z"/>';
+    else if(label==="Snow")cloud+='<path stroke="var(--cloud,#92b2cf)" stroke-width="3.5" d="M11 29h0m9 4h0m9-4h0"/>';
+    else cloud+='<path stroke="var(--rain,#3097cf)" stroke-width="3" d="m13 28-2 4m10-4-2 6m10-6-2 4"/>';
   }
   return `<svg viewBox="0 0 40 35" role="img" aria-label="${label}" stroke-linecap="round">${sky}${cloud}</svg>`;
 }
+function renderRain(){
+  const chart=$("#rain-hour"), data=weather?.minutely_15;
+  if(!chart)return;
+  chart.hidden=true;
+  if(!Array.isArray(data?.time))return;
+  const now=Math.floor((Date.now()/1000+weather.utc_offset_seconds)/60);
+  const periods=[];
+  let covered=0;
+  for(const [i,time] of data.time.entries()){
+    const end=Date.parse(time+"Z")/60000-now;
+    const start=Math.max(0,end-15), until=Math.min(end,60);
+    if(start>=until)continue;
+    const rain=data.rain?.[i], showers=data.showers?.[i];
+    if(start!==covered||!Number.isFinite(rain)||!Number.isFinite(showers)||rain<0||showers<0)return;
+    periods.push({start,until,amount:rain+showers});
+    covered=until;
+  }
+  const wet=periods.filter(p=>p.amount>0);
+  if(covered!==60||!wet.length)return;
+  const peak=Math.max(2.5,...wet.map(p=>p.amount));
+  const bars=periods.map(p=>`<i style="flex:${p.until-p.start};height:${100*Math.sqrt(p.amount/peak)}%"></i>`).join("");
+  const summary=wet.map(p=>`${p.start} to ${p.until} minutes, ${Number(p.amount.toFixed(2))} mm per 15 minutes`).join(". ");
+  chart.setAttribute("aria-label","Rain in the next hour. "+summary);
+  chart.innerHTML=`<b><svg viewBox="0 0 16 20" fill="currentColor" aria-hidden="true"><path d="M8 0C7 3 1 9 1 13a7 7 0 0 0 14 0C15 9 9 3 8 0Z"/></svg>Rain</b>
+    <div><div>${bars}</div><span>Now</span><span>15m</span><span>30m</span><span>45m</span><span>60m</span></div>`;
+  chart.hidden=false;
+}
 function renderWeather(){
-  if(!weather)return;
+  if(!weather||!$("#weather"))return;
   const {current:c,daily:d,hourly:h}=weather;
   const start=h.time.findIndex(t=>t.slice(0,13)===c.time.slice(0,13));
-  const hours=h.time.slice(start,start+6).map((iso,i)=>{
-    const hour=Number(iso.slice(11,13)), pos=start+i;
-    return `<span class="hour"><span>${i?(hour%12||12)+(hour>=12?" PM":" AM"):"Now"}</span>${skyIcon(i?h.weather_code[pos]:c.weather_code,i?h.is_day[pos]:c.is_day)}<strong>${Math.round(i?h.temperature_2m[pos]:c.temperature_2m)}°</strong></span>`;
+  const offset=$(".hourly")?.scrollLeft||0;
+  const hours=h.time.slice(start,start+24).map((iso,i)=>{
+    const hour=Number(iso.slice(11,13)), pos=start+i, chance=h.precipitation_probability[pos];
+    return `<span class="hour"><span>${i?(hour%12||12)+(hour>=12?"PM":"AM"):"Now"}</span>
+      ${skyIcon(i?h.weather_code[pos]:c.weather_code,i?h.is_day[pos]:c.is_day)}
+      <small>${chance>=20?chance+"%":""}</small>
+      <strong>${Math.round(i?h.temperature_2m[pos]:c.temperature_2m)}°</strong></span>`;
   }).join("");
-  $("#weather")?.classList.toggle("night",!c.is_day);
-  updateWidget("weather",`<button class="weather-scene" data-act="forecast" aria-label="Open weather forecast for ${safe(state.place.name)}">
-    <span class="place">${icon("location")}<span>${safe(state.place.name)}</span></span>
-    <span class="temp">${Math.round(c.temperature_2m)}<small>°</small></span>
-    <span class="condition">${describe(c.weather_code,c.is_day)}</span>
-    <span class="highlow"><span>H ${Math.round(d.temperature_2m_max[0])}°</span><span>L ${Math.round(d.temperature_2m_min[0])}°</span></span>
-    </button><button data-act="forecast" class="hourly" aria-label="See seven-day forecast">${hours}</button>`);
+  const sunTimes=[["Sunrise",d.sunrise[0]],["Sunset",d.sunset[0]]].map(([label,iso])=>{
+    if(!iso)return "";
+    const hour=Number(iso.slice(11,13));
+    return `<time datetime="${safe(iso)}"><svg role="img" aria-label="${label}" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 18a7 7 0 0 1 14 0Z" fill="currentColor" stroke="none"/>
+      <path d="M2 21h24M2.5 16l2 .3M23.5 16.3l2-.3M5.5 9.5 7 11m14 0 1.5-1.5"/>
+      <path d="${label==="Sunrise"?"M14 9V2m-3.5 3.5L14 2l3.5 3.5":"M14 2v7m-3.5-3.5L14 9l3.5-3.5"}"/>
+    </svg>${hour%12||12}:${safe(iso.slice(14,16))} ${hour>=12?"PM":"AM"}</time>`;
+  }).join("");
+  const sky=c.weather_code<2?"clear":c.weather_code===2?"partly":c.weather_code<50?"cloudy":"precipitation";
+  $("#weather").classList.toggle("night",!c.is_day);
+  updateWidget("weather",`<div class="weather-sky" data-sky="${sky}" aria-hidden="true"></div>
+    <button class="weather-scene" data-act="forecast" aria-label="Open weather forecast for ${safe(state.place.name)}" aria-describedby="weather-temp weather-condition weather-range weather-sun">
+      <span>
+        <span class="place"><span>${safe(state.place.name)}</span><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M17.7 1.3a.8.8 0 0 1 1 1L11.7 18a.9.9 0 0 1-1.7-.3l-.7-7-7-.7A.9.9 0 0 1 2 8.3Z"/></svg></span>
+        <span class="temp" id="weather-temp">${Math.round(c.temperature_2m)}°</span>
+      </span>
+      <span>${skyIcon(c.weather_code,c.is_day)}
+        <span class="condition" id="weather-condition">${describe(c.weather_code,c.is_day)}</span>
+        <span class="highlow" id="weather-range">H:${Math.round(d.temperature_2m_max[0])}° &nbsp;L:${Math.round(d.temperature_2m_min[0])}°</span>
+        <span id="weather-sun">${sunTimes}</span>
+      </span>
+    </button><div id="rain-hour" role="img" hidden></div>
+    <div class="hour-row" role="group" aria-label="Hourly forecast">
+      ${btn("earlierHours","prev","Earlier hours","hour-nav")}
+      <button data-act="forecast" class="hourly" aria-label="See seven-day forecast">${hours}</button>
+      ${btn("laterHours","next","Later hours","hour-nav")}
+    </div>`);
+  renderRain();
+  const row=$(".hourly");
+  row.onscroll=()=>{
+    row.previousElementSibling.disabled=row.scrollLeft<=1;
+    row.nextElementSibling.disabled=row.scrollLeft+row.clientWidth>=row.scrollWidth-1;
+  };
+  row.scrollTo({left:offset,behavior:"instant"});
+  row.onscroll();
+  let dragged=false;
+  row.onpointerdown=e=>{
+    dragged=false;
+    if(e.pointerType!=="mouse"||e.button!==0)return;
+    const left=row.scrollLeft;
+    row.setPointerCapture(e.pointerId);
+    row.onpointermove=move=>{
+      const dx=e.clientX-move.clientX;
+      if(!dragged&&Math.abs(dx)<5)return;
+      dragged=true;
+      row.style.scrollSnapType="none";
+      row.scrollTo({left:left+dx,behavior:"instant"});
+    };
+  };
+  row.onlostpointercapture=()=>{
+    row.onpointermove=null;
+    row.style.scrollSnapType="";
+  };
+  row.onclick=e=>{if(dragged&&e.detail)e.stopPropagation()};
 }
 function forecast(){
   const {daily:d,current:c}=weather;
@@ -606,6 +688,11 @@ document.addEventListener("click",async e=>{
       try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen()}
       catch{notify("Use your browser’s full-screen control")}break;
     case "forecast":forecast();break;
+    case "earlierHours":case "laterHours":{
+      const row=$(".hourly");
+      row.scrollBy(d.act==="laterHours"?row.clientWidth:-row.clientWidth,0);
+      break;
+    }
     case "location":choosePlace();break;
     case "map":
       modal("Radar · "+state.place.name,radarView(true),"wide large-radar");
@@ -652,6 +739,7 @@ document.addEventListener("visibilitychange",()=>{
   clock();sync();if(state&&!draft)refresh();
 });
 setInterval(clock,10000);
+setInterval(renderRain,60000);
 setInterval(sync,5000);
 setInterval(()=>{if(state&&!draft&&!document.hidden){refresh();renderCalendar()}},5*60*1000);
 
