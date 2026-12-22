@@ -40,7 +40,7 @@ def save(**changes):
 
 def fetch(request):
     with urlopen(request, timeout=12) as response:
-        return json.load(response)
+        return None if request.get_method() == "DELETE" else json.load(response)
 
 
 def login(client, host):
@@ -66,9 +66,12 @@ def exchange(fields):
     return fetch(Request("https://oauth2.googleapis.com/token", data=urlencode(fields).encode()))
 
 
-def google(bearer, path="", data=None):
+def google(bearer, path="", data=None, *, method=None, etag=None):
+    headers = {"Authorization": "Bearer " + bearer, "Content-Type": "application/json"}
+    if etag:
+        headers["If-Match"] = etag
     return fetch(Request(google_api + path, data=json.dumps(data).encode() if data is not None else None,
-                         headers={"Authorization": "Bearer " + bearer, "Content-Type": "application/json"}))
+                         headers=headers, method=method))
 
 
 def finish_login(args):
@@ -191,13 +194,18 @@ month_names = {name.lower(): i for names in (calendar.month_name, calendar.month
                for i, name in enumerate(names) if name}
 date_pattern = re.compile(
     r"\b(today|day after tomorrow|tomorrow|tonight|(?:(?:next|this) )?(?:" + "|".join(weekdays) +
-    r")|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/\d{4})?|(?:" + "|".join(month_names) +
-    r")\.? +\d{1,2}(?:st|nd|rd|th)?(?:,? +\d{4})?)\b", re.I)
-time_pattern = re.compile(r"\b(?:at +)?(noon|midnight|\d{1,2}(?::\d\d)? *[ap]\.?m\.?|\d{1,2}:\d\d)\b", re.I)
+    r")|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/\d{4})?|(?P<month>" + "|".join(month_names) +
+    r")\.? +\d{1,2}(?:st|nd|rd|th)?(?: *(?:[-–—]|to|through) *(?:(?P<end_month>" + "|".join(month_names) +
+    r")\.? +)?(?P<last>\d{1,2})(?:st|nd|rd|th)?"
+    r"(?!:| *[ap]\.?m\b| *[-–—]))?(?:,? +\d{4})?)\b(?: (?:morning|afternoon|evening|night)\b)?", re.I)
+clock_text = r"(?:noon|midnight|\d{1,2}(?::\d\d)?(?: *[ap]\.?m\.?)?)"
+time_pattern = re.compile(
+    rf"(?<![\w:/–—-])(?:(?P<prefix>starting(?: at)?|starts? at|at|from|@) *)?(?P<start>{clock_text})"
+    rf"(?: *(?:[-–—]|to|until) *(?P<end>{clock_text}))?(?![\w:/–—-])", re.I)
 duration_pattern = re.compile(r"\b(?:for )?(one|two|\d{1,4}(?:\.\d+)?) *(hours?|hrs?|h|minutes?|mins?)\b", re.I)
 unclear = re.compile(r"\b(?:yesterday|weekends?|weeks?|months?|years?|someday|sometime|later|soon|"
-                     r"morning|afternoon|evening|night|daily|weekly|monthly|every|next|this|"
-                     r"at +\d+|in +\d+|\d+(?:st|nd|rd|th)|"
+                     r"daily|weekly|monthly|every|next|this|"
+                     r"at +\d+|in +\d+|or +\d+|\d+(?:st|nd|rd|th)|"
                      + "|".join(month_names) + r")\b|\d[/-]\d|\d:\d|\?", re.I)
 
 
@@ -225,9 +233,22 @@ def event(title, day, clock=None, *, minutes=60, end_day=None, end_clock=None):
             "end": {"dateTime": end.isoformat(), "timeZone": zone.key}}
 
 
+def clock_options(value):
+    value = value.lower().replace(" ", "").replace(".", "")
+    if value in ("noon", "midnight"):
+        return (720,) if value == "noon" else (0,)
+    marked = value.endswith("m")
+    fmt = ("%I" if marked else "%H") + (":%M" if ":" in value else "") + ("%p" if marked else "")
+    clock = datetime.strptime(value, fmt)
+    minutes = clock.hour * 60 + clock.minute
+    if marked or not 1 <= clock.hour <= 12 or (value.startswith("0") and ":" in value):
+        return (minutes,)
+    return minutes % 720, minutes % 720 + 720
+
+
 def parse_note(text, today):
     text = " ".join(text.split())
-    if re.search(r"\d{1,2}/\d{1,2}/\d{2}\b|(?<!-)\b\d{1,2}\s*(?:to|[-–])\s*\d{1,2}(?!\d|-)", text, re.I):
+    if re.search(r"\d{1,2}/\d{1,2}/\d{2}\b", text):
         return None
     durations = duration_pattern.findall(text.lower())
     minutes = 60
@@ -239,51 +260,82 @@ def parse_note(text, today):
         if not minutes.is_integer() or minutes <= 0:
             return None
         text = duration_pattern.sub(" ", text)
-    dates = date_pattern.findall(text.lower())
-    times = time_pattern.findall(text.lower())
-    title = time_pattern.sub(" ", date_pattern.sub(" ", text))
+    daypart = re.search(r"\b(morning|afternoon|evening|night|tonight)\b", text, re.I)
+    hint = daypart or re.search(r"\b(breakfast|brunch|lunch|sunrise|dinner|supper|sunset|happy hour|after school|drinks|movie)\b",
+                                text, re.I)
+    title = text
+    when = date_pattern.search(text)
+    if when:
+        after = text[when.end():]
+        if date_pattern.search(after) or re.match(r" *(?:[-–—]|to) *\d{1,2}\b(?! *to\b|[:–—-])", after, re.I):
+            return None
+        title = text[:when.start()] + " " + after
+    if daypart:
+        title = re.sub(r"\b(?:this|in the|at) (?:morning|afternoon|evening|night)\b", " ", title, flags=re.I)
+    times = [m for m in time_pattern.finditer(title)
+             if m["prefix"] or m["end"] or not m["start"].isdigit() or
+             ((when or durations or hint) and not title[m.end():].strip(" ,.") and
+              not re.search(r"\b(?:for|in|of) +$", title[:m.start()], re.I))]
+    if len(times) > 1:
+        return None
+    if times:
+        match = times[0]
+        title = title[:match.start()] + " " + title[match.end():]
     title = re.sub(r"\s+", " ", title).strip(" ,.-")
-    title = re.sub(r"\s+(on|at)$", "", title, flags=re.I)
-    if (not title or len(dates) > 1 or len(times) > 1 or (durations and not times) or unclear.search(title)
-            or (dates and not times and re.search(r"\b\d{1,2}$", title))):
+    title = re.sub(r"\s+(on|at|from)$", "", title, flags=re.I)
+    if not title and times and (match["end"] or durations):
+        title = "Event"
+    remaining = re.sub(r"\bnew year\b", "", title, flags=re.I) if when and when["last"] else title
+    if not title or unclear.search(remaining):
         return None
     day = today
-    clock = None
     try:
-        if dates:
-            value = dates[0]
+        if when:
+            value = when[1].lower()
             weekday = value.split()[-1]
             if weekday in weekdays:
                 days = (weekdays[weekday] - today.weekday()) % 7
                 day += timedelta(days=days or (7 if value.startswith("next ") else 0))
             elif value in ("tomorrow", "day after tomorrow"):
                 day += timedelta(days=1 if value == "tomorrow" else 2)
-            elif value == "tonight":
-                if not times:
-                    return None
-            elif value != "today":
+            elif value not in ("today", "tonight"):
                 nums = [int(n) for n in re.findall(r"\d+", value)]
-                if "-" in value:
+                if value[0].isdigit() and "-" in value:
                     day = date(*nums)
                 else:
                     if "/" in value:
                         if nums[0] <= 12 and nums[1] <= 12 and nums[0] != nums[1]:
                             return None
                     else:
-                        nums.insert(0, month_names[value.split()[0].rstrip(".")])
-                    year = nums[2] if len(nums) == 3 else today.year + int(tuple(nums) < (today.month, today.day))
-                    day = date(year, nums[0], nums[1])
-        if times:
-            value = times[0].replace(" ", "").replace(".", "")
-            if value in ("noon", "midnight"):
-                clock = "12:00" if value == "noon" else "00:00"
-            elif value.endswith("m"):
-                clock = datetime.strptime(value, "%I:%M%p" if ":" in value else "%I%p").strftime("%H:%M")
-            elif 0 < int(value.split(":")[0]) <= 12:
-                return None
-            else:
-                clock = value
-        return event(title, day, clock, minutes=minutes)
+                        if when["last"]:
+                            nums.pop(1)
+                        nums.insert(0, month_names[when["month"].lower()])
+                    last = int(when["last"]) if when["last"] else nums[1]
+                    last_month = month_names[when["end_month"].lower()] if when["end_month"] else nums[0]
+                    year = nums[2] if len(nums) == 3 else today.year + int((last_month, last) < (today.month, today.day))
+                    day = date(year - int(last_month < nums[0]), nums[0], nums[1])
+                    if when["last"]:
+                        return None if times else event(title, day, end_day=date(year, last_month, last))
+        if not times:
+            return event(title, day)
+        starts = clock_options(match["start"])
+        ends = clock_options(match["end"]) if match["end"] else ()
+        if len(ends) == 1:
+            start = min(starts, key=lambda t: (ends[0] - t) % 1440)
+        else:
+            morning = starts[0] >= 7 * 60
+            if hint and hint[0].lower() not in ("lunch", "brunch"):
+                morning = hint[0].lower() in ("morning", "breakfast", "sunrise") and starts[0] >= 60
+            start = starts[0] if morning else starts[-1]
+        clock = f"{start // 60:02d}:{start % 60:02d}"
+        if not ends:
+            return event(title, day, clock, minutes=minutes)
+        end = min(ends, key=lambda t: (t - start) % 1440)
+        span = (end - start) % 1440
+        if not span or (end < start and span > 720) or (durations and span != minutes):
+            return None
+        return event(title, day, clock, end_day=day + timedelta(days=end < start),
+                     end_clock=f"{end // 60:02d}:{end % 60:02d}")
     except (ValueError, OverflowError):
         return None
 
@@ -321,9 +373,10 @@ def receive_messages():
                 continue
             seen[key] = timestamp
             day = received.astimezone(zone).date()
-            batch[key] = parse_note(text, day) or {"review": text, "received": day.isoformat()}
+            item = parse_note(text, day) or {"review": text, "received": day.isoformat()}
             if member["name"]:
-                batch[key]["member"] = {"name": member["name"], "color": member["color"]}
+                item["member"] = {"name": member["name"], "color": member["color"]}
+            batch[key] = item
         if not cursor:
             break
     if batch:
@@ -332,15 +385,19 @@ def receive_messages():
                 save(queue={**settings.get("queue", {}), **batch}, seen=seen, last_batch=started)
 
 
+def event_payload(item):
+    payload = item.copy()
+    if "member" in payload:
+        member = payload.pop("member") or {}
+        payload["colorId"] = member.get("color")
+        payload["extendedProperties"] = {"private": {"homeboardName": member.get("name"),
+                                                     "homeboardColor": member.get("color")}}
+    return payload
+
+
 def post_event(key, item):
-    payload = {"id": key, **item}
-    member = payload.pop("member", None)
-    if member:
-        payload["colorId"] = member["color"]
-        payload["extendedProperties"] = {"private": {"homeboardName": member["name"],
-                                                     "homeboardColor": member["color"]}}
     try:
-        google(access_token(), events_path(), payload)
+        google(access_token(), events_path(), {"id": key, **event_payload(item)})
     except HTTPError as error:
         with error:
             if error.code != 409 or not any(detail.get("reason") == "duplicate"
@@ -355,16 +412,15 @@ def calendar_members():
             if m["name"] and m["color"] in event_colors]
 
 
-def add_event(body):
-    if "google" not in settings:
-        raise ValueError("Connect Google Calendar on the host Mac first.")
-    key, title, member = body.get("id"), body.get("title"), body.get("member")
-    if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
-        raise ValueError("Reopen Add Event and try again.")
+def form_event(body):
+    title, member = body.get("title"), body.get("member")
+    description = body.get("description", "")
+    if not isinstance(description, str) or len(description) > 8192:
+        raise ValueError("Enter a description of up to 8,192 characters.")
     if not isinstance(title, str) or not 1 <= len(title.strip()) <= 1600:
         raise ValueError("Enter a title of up to 1,600 characters.")
     if member is not None and member not in calendar_members():
-        raise ValueError("Calendar members have changed. Reopen Add Event to choose a member.")
+        raise ValueError("Calendar members have changed. Reopen the event to choose a member.")
     try:
         day, end_day = date.fromisoformat(body["date"]), date.fromisoformat(body["endDate"])
     except (ValueError, KeyError, TypeError):
@@ -376,12 +432,93 @@ def add_event(body):
                    for t in (clock, end_clock)):
             raise ValueError("Choose both start and end times.")
     item = event(title.strip(), day, clock, end_day=end_day, end_clock=end_clock)
-    if member:
+    if "member" in body:
         item["member"] = member
+    item["description"] = description
+    return item
+
+
+def add_event(body):
+    if "google" not in settings:
+        raise ValueError("Connect Google Calendar on the host Mac first.")
+    key = body.get("id")
+    if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
+        raise ValueError("Reopen Add Event and try again.")
+    item = form_event(body)
     try:
         post_event(key, item)
     except (HTTPException, KeyError, ValueError, TypeError) as error:
         raise OSError from error
+
+
+def change_event(body, deleting):
+    if "google" not in settings:
+        raise ValueError("Connect Google Calendar on the host Mac first.")
+    key, versions = body.get("id"), body.get("versions")
+    if (not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,1024}", key)
+            or not isinstance(versions, dict) or key not in versions):
+        raise ValueError("Reopen the day and select the event again.")
+    for part, tag in versions.items():
+        if part != key and not (re.fullmatch(r"[0-9a-f]{64}", key) and re.fullmatch(key + r"[1-9][0-9]?", part)):
+            raise ValueError("These entries are not part of the same event.")
+        if not isinstance(tag, str) or not re.fullmatch(r'"[a-zA-Z0-9_+=./-]+"', tag):
+            raise ValueError("Reopen the day to get the current event.")
+    if not deleting:
+        payload = event_payload(form_event(body))
+        for field in ("start", "end"):
+            if "date" in payload[field]:
+                payload[field].update(dateTime=None, timeZone=None)
+            else:
+                payload[field]["date"] = None
+    try:
+        bearer = access_token()
+        path = events_path() + "/"
+        remove = [part for part in versions if part != key]
+        if deleting:
+            remove.append(key)
+        if len(versions) > 1:
+            for part in remove:
+                try:
+                    current = google(bearer, path + part + "?fields=etag,status")
+                except HTTPError as error:
+                    error.close()
+                    if error.code in (404, 410):
+                        continue
+                    raise
+                if current.get("status") != "cancelled" and current["etag"] != versions[part]:
+                    raise ValueError("This event changed. Reopen the day to see the latest version.")
+        if not deleting:
+            try:
+                google(bearer, path + key, payload, method="PATCH", etag=versions[key])
+            except HTTPError as error:
+                error.close()
+                if error.code != 412:
+                    raise
+                current = google(bearer, path + key)
+                private = current.get("extendedProperties", {}).get("private", {})
+                fields = payload.get("extendedProperties", {}).get("private", {})
+                if (any(current.get(k) != payload[k] for k in ("summary", "colorId") if k in payload)
+                        or current.get("description", "") != payload["description"]
+                        or any(private.get(k) != v for k, v in fields.items())
+                        or any(current[k].get(f) != v for k in ("start", "end") for f, v in payload[k].items())):
+                    raise
+        for part in remove:
+            try:
+                google(bearer, path + part, method="DELETE", etag=versions[part])
+            except HTTPError as error:
+                error.close()
+                if error.code not in (404, 410):
+                    raise
+    except HTTPError as error:
+        error.close()
+        if error.code in (404, 410, 412):
+            raise ValueError("This event changed. Reopen the day to see the latest version.") from error
+        raise
+    except (HTTPException, KeyError, json.JSONDecodeError, TypeError) as error:
+        raise OSError from error
+    finally:
+        with lock:
+            months.clear()
 
 
 def post_events():
@@ -431,9 +568,15 @@ def resolve(body):
     if not 0 < len(title) <= 1600:
         raise ValueError("Enter a title of up to 1,600 characters.")
     try:
-        item = event(title, date.fromisoformat(body["date"]), body.get("time"))
+        day = date.fromisoformat(body["date"])
     except (KeyError, TypeError, ValueError, OverflowError):
-        raise ValueError("Choose a valid date and an unambiguous Eastern time.")
+        raise ValueError("Choose a valid date.")
+    start, end = body.get("time", ""), body.get("endTime", "")
+    if not all(isinstance(t, str) and (not t or re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", t)) for t in (start, end)):
+        raise ValueError("Choose valid Eastern times.")
+    if end and not start:
+        raise ValueError("Choose a start time or leave both times blank for all day.")
+    item = event(title, day, start, end_day=day if end else None, end_clock=end)
     with lock:
         key = str(body.get("id", ""))
         queue = settings.get("queue", {}).copy()
@@ -446,58 +589,85 @@ def resolve(body):
     wake.set()
 
 
-def load_events(first):
-    params = {"singleEvents": "true", "timeZone": zone.key,
-              "fields": "nextPageToken,items(status,summary,start,end,extendedProperties/private)"}
-    if first is None:
-        now = time.time()
-        params.update(timeMin=datetime.fromtimestamp(now, zone).isoformat(), orderBy="startTime", maxResults=4)
-    else:
-        after = (first + timedelta(days=32)).replace(day=1)
-        params.update(timeMin=datetime.combine(first, datetime.min.time(), zone).isoformat(),
-                      timeMax=datetime.combine(after, datetime.min.time(), zone).isoformat(), maxResults=2500)
-    entries = []
+def calendar_items(first, after, now):
+    today = datetime.fromtimestamp(now, zone).date()
+    begin = first or today.replace(day=1)
+    params = {"singleEvents": "true", "timeZone": zone.key, "orderBy": "startTime",
+              "fields": "nextPageToken,items(id,etag,status,summary,description,start,end,extendedProperties/private)",
+              "timeMin": datetime.combine(begin, datetime.min.time(), zone).isoformat(),
+              "maxResults": 2500 if first else 64}
+    if after:
+        params["timeMax"] = datetime.combine(after, datetime.min.time(), zone).isoformat()
+    items = {}
     while True:
         result = google(access_token(), events_path() + "?" + urlencode(params))
         for item in result.get("items", []):
             if item.get("status") == "cancelled":
                 continue
-            start, end = item["start"], item["end"]
-            times = {"time": ""}
-            if "date" in start:
-                day = date.fromisoformat(start["date"])
-                local = datetime.combine(day, datetime.min.time(), zone)
-                finish = datetime.combine(date.fromisoformat(end["date"]), datetime.min.time(), zone)
-            else:
-                local = datetime.fromisoformat(start["dateTime"]).astimezone(zone)
-                day = local.date()
-                finish = datetime.fromisoformat(end["dateTime"]).astimezone(zone)
-                times = {"time": local.strftime("%H:%M"), "endTime": finish.strftime("%H:%M")}
-                if first is not None and finish.date() != day:
-                    times.update(startDay=day.isoformat(), endDay=finish.date().isoformat())
-            props = item.get("extendedProperties", {}).get("private", {})
-            name, color = props.get("homeboardName"), props.get("homeboardColor")
-            entry = {**times, "title": item.get("summary") or "Untitled event"}
-            if name and color in event_colors:
-                entry["member"] = {"name": name, "color": color}
-            if first is None:
-                if finish.timestamp() <= now:
+            key = item["id"]
+            if "date" in item["start"] and re.fullmatch(r"[0-9a-f]{64}[1-9][0-9]?", key):
+                head = items.get(key[:64])
+                if head and "date" in head["start"]:
+                    head["versions"][key] = item["etag"]
+                    head["end"] = item["end"]
                     continue
-                entries.append({**entry, "day": day.isoformat(), "start": int(local.timestamp()*1000),
-                                "end": int(finish.timestamp()*1000)})
-                if len(entries) == 4:
-                    return entries
-                continue
-            current = max(day, first)
-            last = max(day, (finish - timedelta(microseconds=1)).date())
-            while current <= last and current < after:
-                entries.append({**entry, "day": current.isoformat()})
-                current += timedelta(days=1)
+            item["versions"] = {key: item["etag"]}
+            items[key] = item
         if not result.get("nextPageToken"):
-            if first is None:
-                return entries
-            return sorted(entries, key=lambda entry: (entry["day"], entry["time"], entry["title"]))
+            break
+        if not first and result.get("items"):
+            active = [e for e in items.values() if (e["end"]["date"] > today.isoformat() if "date" in e["end"]
+                      else datetime.fromisoformat(e["end"]["dateTime"]).timestamp() > now)]
+            if len(active) >= 4:
+                last = result["items"][-1]["start"]
+                through = (last.get("date") or last["dateTime"])[:7]
+                if not any("date" in e["start"] and e["start"]["date"][:7] == through
+                           and re.fullmatch(r"[0-9a-f]{64}", e["id"]) for e in active[:4]):
+                    break
         params["pageToken"] = result["nextPageToken"]
+    return items.values()
+
+
+def load_events(first):
+    now = time.time()
+    after = (first + timedelta(days=32)).replace(day=1) if first else None
+    entries = []
+    for item in calendar_items(first, after, now):
+        start, end = item["start"], item["end"]
+        entry = {"title": item.get("summary") or "Untitled event", "time": ""}
+        if "date" in start:
+            day = date.fromisoformat(start["date"])
+            local = datetime.combine(day, datetime.min.time(), zone)
+            finish = datetime.combine(date.fromisoformat(end["date"]), datetime.min.time(), zone)
+        else:
+            local = datetime.fromisoformat(start["dateTime"]).astimezone(zone)
+            day = local.date()
+            finish = datetime.fromisoformat(end["dateTime"]).astimezone(zone)
+            entry.update(time=local.strftime("%H:%M"), endTime=finish.strftime("%H:%M"))
+        props = item.get("extendedProperties", {}).get("private", {})
+        name, color = props.get("homeboardName"), props.get("homeboardColor")
+        if name and color in event_colors:
+            entry["member"] = {"name": name, "color": color}
+        if first is None:
+            if finish.timestamp() <= now:
+                continue
+            entries.append({**entry, "day": day.isoformat(), "start": int(local.timestamp()*1000),
+                            "end": int(finish.timestamp()*1000)})
+            if len(entries) == 4:
+                break
+            continue
+        last = max(day, (finish - timedelta(microseconds=1)).date())
+        end_day = last if "date" in start else finish.date()
+        entry.update(id=item["id"], versions=item["versions"], description=item.get("description", ""))
+        if end_day != day:
+            entry.update(startDay=day.isoformat(), endDay=end_day.isoformat())
+        current = max(day, first)
+        while current <= last and current < after:
+            entries.append({**entry, "day": current.isoformat()})
+            current += timedelta(days=1)
+    if first is None:
+        return entries
+    return sorted(entries, key=lambda entry: (entry["day"], entry["time"], entry["title"]))
 
 
 def calendar_data(month):

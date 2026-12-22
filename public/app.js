@@ -47,6 +47,7 @@ const paths = {
   pin:'<path d="M7 3h10l-1 8 3 3v1H5v-1l3-3Z" fill="currentColor"/><path d="M12 15v7"/>',
   reset:'<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>', undo:'<path d="m9 4-6 6 6 6M4 10h10a6 6 0 0 1 6 6v3"/>',
   redo:'<path d="m15 4 6 6-6 6m5-6H10a6 6 0 0 0-6 6v3"/>', check:'<path d="m4 12 5 5L20 6"/>',
+  pencil:'<path d="m15.5 5 3.5 3.5M4 20l4.5-1 12-12a2.5 2.5 0 0 0-3.5-3.5l-12 12Z"/><path d="M13 20h8"/>',
   trash:'<path d="M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7"/>',
   grip:'<path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1" stroke-width="3.5"/>',
   cloud:'<path d="M6.5 19a5 5 0 0 1-.5-10 6.5 6.5 0 0 1 12.5 1.8 4.2 4.2 0 0 1-.5 8.2Z"/>',
@@ -602,13 +603,13 @@ function eventTime(entry,range=false){
   if(!range)return entry.startDay&&entry.day!==entry.startDay?"Continues":start;
   const end=clock(entry.endTime);
   if(entry.startDay){
-    const date=day=>fmt(new Date(day+"T12:00"),{month:"short",day:"numeric"});
+    const date=day=>fmt(new Date(day+"T12:00"),{month:"short",day:"numeric",year:"numeric"});
     return `${date(entry.startDay)}, ${start} – ${date(entry.endDay)}, ${end}`;
   }
   return (start.slice(-2)===end.slice(-2)?start.slice(0,-3):start)+"–"+end;
 }
-function memberStyle(member){
-  return `style="--member:${member?eventColors[member.color][1]:"var(--muted)"}"`;
+function memberStyle(member,span){
+  return `style="--member:${member?eventColors[member.color][1]:"var(--muted)"}${span?";--span:"+span:""}"`;
 }
 function memberTag(member,compact=false){
   if(!member)return "";
@@ -666,6 +667,18 @@ function renderCalendar(){
     ${members.map(member=>`<div role="listitem" ${memberStyle(member)}>${memberTag(member,true)}<span>${safe(member.name)}</span></div>`).join("")}</div>`:"";
   const weekdays=full?["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]:[..."SMTWTFS"];
   const length=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+  const rows=Array.from({length},()=>[]);
+  for(const item of events){
+    if(!item.startDay)continue;
+    const i=Number(item.day.slice(-2))-1, weekday=(first.getDay()+i)%7;
+    if(i&&weekday&&item.day!==item.startDay)continue;
+    const remaining=(Date.parse(item.endDay)-Date.parse(item.day))/86400000+(item.endTime==="00:00"?0:1);
+    const span=Math.min(remaining,7-weekday,length-i);
+    let lane=0;
+    while(rows[i][lane]!==undefined)lane++;
+    rows[i][lane]={item,span,continues:remaining>span};
+    for(let j=1;j<span;j++)rows[i+j][lane]=null;
+  }
   const days=weekdays.map(d=>`<b>${d}</b>`).join("")+"<i></i>".repeat(first.getDay())+
     Array.from({length},(_,i)=>{
       const day=month+"-"+String(i+1).padStart(2,"0"), list=events.filter(item=>item.day===day);
@@ -673,9 +686,22 @@ function renderCalendar(){
       const names=[...new Set(list.map(item=>item.member?.name).filter(Boolean))];
       const dots=[...new Set(list.map(item=>item.member?.color))].slice(0,3).map(color=>
         `<i style="background:${color?eventColors[color][1]:"var(--muted)"}"></i>`).join("");
-      const chips=list.slice(0,3).map(item=>`<small ${memberStyle(item.member)}>${memberTag(item.member,true)}<time>${eventTime(item)}</time> ${safe(item.title)}</small>`).join("");
+      const row=rows[i];
+      for(const item of list){
+        if(item.startDay)continue;
+        let lane=0;
+        while(row[lane]!==undefined)lane++;
+        row[lane]={item};
+      }
+      const chips=Array.from(row.slice(0,3),slot=>{
+        if(!slot)return "<small></small>";
+        const {item,span,continues}=slot;
+        const bar=span?`class="range${item.startDay<day?" from-prior":""}${continues?" to-next":""}"`:"";
+        return `<small ${bar} ${memberStyle(item.member,span)}>${memberTag(item.member,true)}<time>${eventTime(item)}</time> ${safe(item.title)}</small>`;
+      }).join("");
+      const more=n=>{const count=row.slice(n).filter(slot=>slot!==undefined).length;return count?"+"+count:""};
       return `<button class="cal-day" data-day="${day}" aria-label="${safe([label,...names].join(", "))}" ${day===today?'aria-current="date"':""}>
-        <span>${i+1}${dots?`<i class="day-dots">${dots}</i>`:""}</span>${chips}${list.length>1?`<em data-two="${list.length>2?"+"+(list.length-2):""}" data-three="${list.length>3?"+"+(list.length-3):""}">+${list.length-1}</em>`:""}</button>`;
+        <span>${i+1}${dots?`<i class="day-dots">${dots}</i>`:""}</span>${chips}${row.length>1?`<em data-two="${more(2)}" data-three="${more(3)}">${more(1)}</em>`:""}</button>`;
     }).join("")+"<i></i>".repeat((7-(first.getDay()+length)%7)%7);
   const next=events.find(item=>item.day>=today)||events[0];
   const status=data?.error||(data?.waiting?`${data.waiting} waiting to sync`:"");
@@ -707,12 +733,23 @@ async function loadCalendar(){
   const selected=$("#panel[open] [data-agenda]")?.dataset.agenda;
   if(selected?.startsWith(month)&&JSON.stringify(next)!==JSON.stringify(agendaData))showDay(selected,next);
 }
+function eventDetails(entry){
+  const date=day=>fmt(new Date(day+"T12:00"),{month:"short",day:"numeric",year:"numeric"});
+  const when=entry.startDay&&entry.time?eventTime(entry,true):
+    `${entry.startDay?date(entry.startDay)+" – "+date(entry.endDay):date(entry.day)} · ${eventTime(entry,true)}`;
+  return `<strong>${safe(entry.title)}</strong><time>${when}</time>${memberTag(entry.member)}
+    ${entry.description?`<p>${safe(entry.description)}</p>`:""}`;
+}
 function showDay(day,data=calendarData){
   agendaData=data?.month===day.slice(0,7)?data:null;
   const list=agendaData?.events?.filter(entry=>entry.day===day);
   const title=fmt(new Date(day+"T12:00"),{weekday:"long",month:"long",day:"numeric",year:"numeric"});
   const content=list?.length?list.map(entry=>`<div class="agenda-item" ${memberStyle(entry.member)}>
-      <strong>${safe(entry.title)}</strong><time>${eventTime(entry,true)}</time>${memberTag(entry.member)}</div>`).join(""):
+      <div>${eventDetails(entry)}</div>
+      <div class="agenda-actions">
+        <button data-edit-event="${safe(entry.id)}" aria-label="Edit ${safe(entry.title)}" title="Edit event">${icon("pencil")}</button>
+        <button data-delete-event="${safe(entry.id)}" aria-label="Delete ${safe(entry.title)}" title="Delete event">${icon("trash")}</button>
+      </div></div>`).join(""):
     `<p class="subtle">${safe(agendaData?.error||(!list?"Loading calendar…":"No events on this day."))}</p>`;
   modal(title,`<div data-agenda="${day}">
     ${list?.length?`<p class="subtle">${list.length} event${list.length===1?"":"s"}</p>`:""}${content}
@@ -722,14 +759,54 @@ function showDay(day,data=calendarData){
 function calendarPost(route,body){
   return request("calendar/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 }
-function addEvent(day){
-  const {month,today}=calendarMonth(), members=(day?agendaData:calendarData).members;
-  day ||= today.startsWith(month)?today:month+"-01";
+async function refreshEvent(form,day){
+  if($("#upcoming"))loadUpcoming();
+  if(!form.isConnected)return loadCalendar();
+  if($("#calendar")){
+    const start=new Date(day+"T12:00"), now=new Date(calendarMonth().today+"T12:00");
+    monthOffset=(start.getFullYear()-now.getFullYear())*12+start.getMonth()-now.getMonth();
+  }
+  showDay(day,null);
+  await loadCalendar();
+}
+function deleteEvent(entry){
+  modal("Delete event?",`<form id="delete-event">
+    <div class="agenda-item" ${memberStyle(entry.member)}><div>${eventDetails(entry)}</div></div>
+    <p class="subtle">${entry.startDay?"This removes the entire date range":"This removes the event"} from the Household calendar for everyone.</p>
+    <p class="form-error" role="alert"></p>
+    <div class="form-actions"><button type="button" class="quiet" autofocus>Cancel</button>
+      <button type="submit" class="danger">Delete event</button></div></form>`,"agenda");
+  const form=$("#delete-event"), submit=$("[type=submit]",form);
+  $(".quiet",form).onclick=()=>showDay(entry.day,agendaData);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(submit.disabled)return;
+    const error=$(".form-error",form);
+    error.textContent="";
+    submit.disabled=true;
+    submit.textContent="Deleting…";
+    try{
+      await calendarPost("events/delete",{id:entry.id,versions:entry.versions});
+    }catch(reason){
+      error.textContent=reason.message;
+      submit.disabled=false;
+      submit.textContent="Delete event";
+      return;
+    }
+    await refreshEvent(form,entry.day);
+  };
+}
+function eventForm(day,entry){
+  const {month,today}=calendarMonth(), members=[...(day?agendaData:calendarData).members];
+  day=entry?.startDay||day||(today.startsWith(month)?today:month+"-01");
   const hour=day===today?Math.min(23,Number(fmt(new Date(),{hour:"2-digit",hourCycle:"h23",timeZone:"America/New_York"}))+1):9;
-  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
-  modal("Add Event",`<form id="event-form" autocomplete="off">
+  const id=entry?.id||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+  const action=entry?"Save changes":"Add event";
+  let assigned=members.findIndex(m=>m.name===entry?.member?.name&&m.color===entry.member.color);
+  if(entry?.member&&assigned<0)assigned=members.push(entry.member)-1;
+  modal(entry?"Edit Event":"Add Event",`<form id="event-form" autocomplete="off">
     <div class="event-fields">
-      <label class="field">Title<input name="title" maxlength="1600" required placeholder="Event title"></label>
+      <label class="field">Title<input name="title" maxlength="1600" required placeholder="Event title" value="${safe(entry?.title)}"></label>
       <label class="all-day">${icon("calendar")}All day<input type="checkbox" name="allDay" role="switch"></label>
       <div class="event-dates">
         <label class="field">Starts<input required type="date" name="date" value="${day}"></label>
@@ -743,16 +820,18 @@ function addEvent(day){
       </div>
       <fieldset class="event-members"><legend>Assign to</legend>
         ${members.map((member,i)=>`<label ${memberStyle(member)}><input type="radio" name="member" value="${i}" aria-label="${safe(member.name)}">${memberTag(member,true)}${safe(member.name)}</label>`).join("")}
-        <label><input type="radio" name="member" value="" checked>Unassigned</label>
+        <label><input type="radio" name="member" value="" ${entry?.member?"":"checked"}>Unassigned</label>
       </fieldset>
+      <label class="field">Description<textarea name="description" rows="2" maxlength="8192" placeholder="Add details">${safe(entry?.description)}</textarea></label>
     </div>
     <p class="form-error" role="alert"></p>
-    <div class="form-actions"><button type="button" class="quiet" data-act="close">Cancel</button>
-      <button type="submit" class="primary">Add event</button></div>
+    <div class="form-actions"><button type="button" class="quiet">Cancel</button>
+      <button type="submit" class="primary">${action}</button></div>
   </form>`,"event-panel");
   const form=$("#event-form"), {date,time,endDate,endTime,allDay}=form.elements;
   const buttons=$$("[data-minutes]",form);
-  let minutes=60;
+  $(".quiet",form).onclick=()=>entry?showDay(entry.day,agendaData):panel.close();
+  let minutes=60, days=0;
   function markDuration(duration){
     buttons.forEach(button=>button.setAttribute("aria-pressed",Number(button.dataset.minutes)===duration));
   }
@@ -763,20 +842,44 @@ function addEvent(day){
     endTime.value=end.slice(11,16);
     markDuration(minutes);
   }
-  updateEnd();
+  if(entry){
+    allDay.checked=time.disabled=endTime.disabled=!entry.time;
+    endDate.value=entry.endDay||entry.day;
+    if(entry.time){
+      time.value=entry.time;
+      endTime.value=entry.endTime;
+      minutes=(endDate.valueAsNumber+endTime.valueAsNumber-date.valueAsNumber-time.valueAsNumber)/60000;
+      markDuration(minutes);
+    }else{
+      days=(endDate.valueAsNumber-date.valueAsNumber)/86400000;
+      time.value="09:00";
+      endTime.value="10:00";
+    }
+    if(assigned>=0)form.elements.member.value=String(assigned);
+  }else updateEnd();
   buttons.forEach(button=>button.onclick=()=>{minutes=Number(button.dataset.minutes);updateEnd()});
   allDay.onchange=()=>{
     time.disabled=endTime.disabled=allDay.checked;
     if(allDay.checked){
       if(endTime.value==="00:00"&&endDate.value>date.value)endDate.valueAsNumber-=86400000;
-    }else updateEnd();
+      days=date.value&&endDate.value>=date.value?(endDate.valueAsNumber-date.valueAsNumber)/86400000:0;
+    }else{
+      if(!time.value)time.value="09:00";
+      if(!endTime.value)endTime.value="10:00";
+      minutes=days*1440+(endTime.valueAsNumber-time.valueAsNumber)/60000;
+      if(minutes<=0||endTime.value==="00:00")minutes+=1440;
+      updateEnd();
+    }
   };
   date.onchange=time.onchange=()=>{
-    if(allDay.checked)endDate.value=date.value;
+    if(allDay.checked&&date.value)endDate.valueAsNumber=date.valueAsNumber+days*86400000;
     else updateEnd();
   };
   endDate.onchange=endTime.onchange=()=>{
-    if(allDay.checked)return;
+    if(allDay.checked){
+      if(date.value&&endDate.value>=date.value)days=(endDate.valueAsNumber-date.valueAsNumber)/86400000;
+      return;
+    }
     const duration=(endDate.valueAsNumber+endTime.valueAsNumber-date.valueAsNumber-time.valueAsNumber)/60000;
     if(duration>0)minutes=duration;
     markDuration(duration);
@@ -791,40 +894,38 @@ function addEvent(day){
     submit.textContent="Saving…";
     error.textContent="";
     try{
-      await calendarPost("events",{...values,id,allDay:allDay.checked,member:members[values.member]});
+      await calendarPost(entry?"events/edit":"events",{...values,id,versions:entry?.versions,allDay:allDay.checked,
+        member:members[values.member]===members[assigned]?undefined:members[values.member]||null});
     }catch(reason){
       error.textContent=reason.message;
       $(".event-fields",form).inert=false;
       submit.disabled=false;
-      submit.textContent="Add event";
+      submit.textContent=action;
       error.scrollIntoView({block:"nearest"});
       return;
     }
-    if($("#upcoming")){
-      loadUpcoming();
-      if(form.isConnected)showDay(values.date,null);
-      return loadCalendar();
-    }
-    if(!form.isConnected)return loadCalendar();
-    const start=new Date(values.date+"T12:00"), now=new Date(calendarMonth().today+"T12:00");
-    monthOffset=(start.getFullYear()-now.getFullYear())*12+start.getMonth()-now.getMonth();
-    await loadCalendar();
-    if(form.isConnected)showDay(values.date);
+    const selected=entry?.day;
+    const keep=selected>=values.date&&(selected<values.endDate||(selected===values.endDate&&(allDay.checked||values.endTime!=="00:00")));
+    await refreshEvent(form,keep?selected:values.date);
   };
 }
 function showReviews(){
   const reviews=calendarData.reviews;
-  modal("Check dates",`<p class="subtle">${calendarAdmin?"Choose a date and optional time for each note.":"Open Calendar on the host Mac to set these dates."}</p>`+
+  modal("Check dates",`<p class="subtle">${calendarAdmin?"Check the date and times for each note.":"Open Calendar on the host Mac to set these dates."}</p>`+
     reviews.map(item=>`<div class="review-item"><span>${memberTag(item.member)}<b>${safe(item.review)}</b><small>Received ${safe(item.received)}</small></span>
       ${calendarAdmin?`<button class="text-btn" data-review="${item.id}">Set date</button>`:""}</div>`).join(""));
 }
 function reviewNote(id){
   const item=calendarData.reviews.find(entry=>entry.id===id);
   if(!item||!calendarAdmin)return;
-  modal("Set event date",`<form id="review-form">${memberTag(item.member)}
+  modal("Review event",`<form id="review-form">${memberTag(item.member)}
     <label class="field">Title<input required name="title" maxlength="1600" value="${safe(item.review)}"></label>
     <label class="field">Date<input required name="date" type="date"></label>
-    <label class="field">Time · Eastern, leave blank for all day<input name="time" type="time"></label>
+    <div class="event-dates">
+      <label class="field">Start time<input name="time" type="time"></label>
+      <label class="field">End time<input name="endTime" type="time"></label>
+    </div>
+    <p class="subtle">Times are Eastern. Leave both blank for all day, or enter just a start time for one hour.</p>
     <p class="form-error" role="alert"></p>
     <div class="form-actions"><button type="button" class="quiet" data-act="reviews">Back</button><button class="primary">Add to calendar</button></div></form>`);
   $("#review-form").onsubmit=async e=>{
@@ -1457,7 +1558,8 @@ document.addEventListener("click",async e=>{
   if(d.page){
     panel.close();
     if(d.page===(board.dataset.view||"home"))return;
-    if(location.hash==="#calendar")history.replaceState(null,"",location.pathname);
+    if(d.page==="calendar")history.replaceState(null,"","#calendar");
+    else if(location.hash==="#calendar")history.replaceState(null,"",location.pathname);
     stopRadar();
     if(d.page==="home")delete board.dataset.view;else board.dataset.view=d.page;
     renderBoard();refresh();loadBlink();
@@ -1476,6 +1578,11 @@ document.addEventListener("click",async e=>{
     showDay(d.day);
     if(b.closest("#upcoming"))loadCalendar();
     return;
+  }
+  if(d.editEvent||d.deleteEvent){
+    const day=b.closest("[data-agenda]").dataset.agenda;
+    const entry=agendaData.events.find(item=>item.day===day&&item.id===(d.editEvent||d.deleteEvent));
+    return d.editEvent?eventForm(day,entry):deleteEvent(entry);
   }
   if(d.review)return reviewNote(d.review);
   if(d.note!==undefined)return noteEditor(Number(d.note));
@@ -1509,7 +1616,7 @@ document.addEventListener("click",async e=>{
     case "stopVideo":stopVideo();break;
     case "blinkRetry":loadBlink();break;
     case "calendarSetup":calendarSetup();break;
-    case "addEvent":addEvent(d.date);break;
+    case "addEvent":eventForm(d.date);break;
     case "calendarMembers":calendarMembers();break;
     case "reviews":showReviews();break;
     case "next":case "prev":case "today":monthOffset=d.act==="today"?0:monthOffset+(d.act==="next"?1:-1);renderCalendar();loadCalendar();break;

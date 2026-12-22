@@ -176,6 +176,7 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
 .member-tag::before{content:"";flex:none;width:.74em;height:.74em;border-radius:50%;background:var(--member);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 14%,transparent)}
 .review-item .member-tag,#review-form .member-tag{display:flex;margin-bottom:5px}
 #review-form .member-tag{margin-bottom:18px}
+#review-form .event-dates{grid-template-columns:repeat(auto-fit,minmax(145px,1fr));row-gap:0}
 .cal-next .member-tag{margin-right:0}
 .member-settings{width:min(680px,94vw)}
 #member-form>.subtle{line-height:1.5;margin-bottom:18px}
@@ -221,9 +222,10 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
 #board[data-view=calendar] .pair button{min-width:42px;min-height:42px}
 #board[data-view=calendar] .today-action{padding:0 1.2em;background:var(--soft);border-radius:2em}
 .new-event{margin-left:.5em;border-radius:2em}
-.calendar-members{display:flex;gap:clamp(7px,.85cqw,16px);flex:none;overflow:auto;padding:0 var(--pad) .7em;scrollbar-width:thin}
+.calendar-members{display:flex;gap:.5em;flex:none;overflow:auto;padding:0 var(--pad) .3em;font-size:clamp(14px,1.05cqw,20px);scrollbar-width:thin}
 .calendar-members>div,.event-members label{display:flex;align-items:center;gap:.55em;border-radius:2em;background:color-mix(in srgb,var(--member) 18%,var(--panel));padding:.34em .85em .34em .4em;font-weight:570}
-.calendar-members>div{flex:1 0 auto;font-size:clamp(15px,1.27cqw,26px)}
+.calendar-members>div{flex:none;gap:.4em;padding:.15em .7em .15em .2em}
+.calendar-members .member-tag{font-size:max(11px,.75em)}
 .calendar-members span{max-width:16ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :is(.calendar-members,.event-members,.cal-day,.upcoming-event) .member-tag{display:inline-grid;place-items:center;width:1.85em;height:1.85em;border-radius:50%;background:color-mix(in srgb,var(--member) 70%,#092638);color:white;flex:none;margin:0}
 :is(.calendar-members,.event-members,.cal-day,.upcoming-event) .member-tag::before{display:none}
@@ -264,7 +266,8 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
   .with-entries b{justify-self:end;padding-right:.7em;font:500 clamp(19px,min(2.1cqw,4cqh),38px) Georgia,serif;color:var(--ink)}
   .with-entries>:not(b){border-top:1px solid var(--line);width:100%;height:100%}
   .with-entries>:not(b):not(:nth-child(7n+1)){border-left:1px solid var(--line)}
-  .with-entries .cal-day{container:date / size;border-radius:0;justify-content:flex-start;align-items:end;padding:4px 5px;overflow:hidden}
+  .with-entries .cal-day{container:date / size;--inset:5px;border-radius:0;justify-content:flex-start;align-items:end;padding:4px var(--inset);overflow:visible}
+  .with-entries .cal-day:has(.range){z-index:1}
   .with-entries .cal-day span{font-size:clamp(15px,min(11cqw,19cqh),26px);font-weight:580;margin-right:.15em}
   .with-entries .cal-day[aria-current] span{background:#cf4728;color:white}
   .with-entries .cal-day small{flex:none;width:100%;text-align:left;border-radius:2em;font-size:clamp(13px,min(8.8cqw,13.2cqh),21px);line-height:1.52;font-weight:590;padding:0 .55em;background:color-mix(in srgb,var(--member) 34%,var(--panel))}
@@ -272,6 +275,9 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
   .with-entries .cal-day .member-tag{font-size:.77em;width:1.58em;height:1.58em;margin-right:.45em;vertical-align:.08em}
   .cal-day time{font-size:.9em;font-weight:510;margin-right:.15em}
   .with-entries .cal-day small:first-of-type{display:block}
+  .with-entries .cal-day small:empty{visibility:hidden}
+  .with-entries .cal-day small:empty::before{content:"–"}
+  .with-entries .cal-day small.range{align-self:start;position:relative;pointer-events:none;z-index:1;width:calc((100% + var(--inset) * 2 + 1px) * var(--span) - var(--inset) * 2 - 1px);background:color-mix(in srgb,var(--member) 46%,var(--panel))}
   .with-entries .cal-day em{display:block;position:absolute;top:.65em;left:.7em;font-size:clamp(13px,9cqw,19px);font-style:normal;font-weight:600;color:var(--accent)}
   .with-entries .day-dots,.with-entries+.cal-next{display:none}
 }
@@ -294,10 +300,10 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
   #board[data-view=calendar] .pair{gap:0}
   #board[data-view=calendar] .new-event{padding:0;margin-left:4px;width:42px}
   .new-event span{display:none}
-  .calendar-members{padding-inline:12px;flex-wrap:wrap;max-height:98px}
-  .calendar-members>div{font-size:14px}
+  .calendar-members{padding-inline:8px;gap:4px;flex-wrap:wrap;max-height:98px}
+  .calendar-members>div{gap:3px;padding-inline:2px 5px}
   .with-entries b{font-size:16px;padding:0;justify-self:center}
-  .with-entries .cal-day{padding:3px 1px}
+  .with-entries .cal-day{--inset:1px;padding-block:3px}
   .with-entries .cal-day span{margin:0}
   .with-entries .cal-day em{left:2px;font-size:11px}
 }
@@ -311,7 +317,10 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
 }
 @container date (width < 94px) and (min-height:60px){
   .with-entries .cal-day small time{display:block;margin:0;overflow:hidden;text-overflow:ellipsis}
+  .with-entries .cal-day small:empty{height:2.5em}
 }
+.with-entries .cal-day small.from-prior{border-top-left-radius:0;border-bottom-left-radius:0}
+.with-entries .cal-day small.to-next{border-top-right-radius:0;border-bottom-right-radius:0}
 @container calendar (max-height:439px){
   #board[data-view=calendar] .month{font-size:16px;grid-template-rows:24px;padding-bottom:4px}
   .with-entries+.cal-next{display:none}
@@ -401,10 +410,20 @@ dialog.agenda{width:min(94vw,clamp(510px,35vw,680px));font-size:clamp(17px,1.2vw
 .agenda::backdrop{background:#0b24393d;backdrop-filter:none}
 .agenda .modal-head{margin-bottom:10px}
 .agenda .subtle{margin-bottom:1em}
-.agenda-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.42em 1em;padding:.85em 1em;border-radius:16px;background:color-mix(in srgb,var(--member) 32%,var(--panel));overflow-wrap:anywhere}
+.agenda-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.7em;padding:.85em;border-radius:16px;background:color-mix(in srgb,var(--member) 23%,var(--panel));overflow-wrap:anywhere}
 .agenda-item+.agenda-item{margin-top:8px}
-.agenda-item strong{grid-column:1/-1;font-size:1.12em}
-.agenda-item .member-tag{margin:0;max-width:12ch}
+.agenda-item strong,.agenda-item time{display:block}
+.agenda-item strong{font-size:1.12em}
+.agenda-item time,.agenda-item p{font-size:.85em;line-height:1.35;margin:.35em 0 0}
+.agenda-item p{white-space:pre-wrap}
+.agenda-item .member-tag{margin:.5em 0 0}
+.agenda-actions{display:flex;gap:7px}
+.agenda-actions button{width:46px;height:46px;border-radius:50%;background:color-mix(in srgb,var(--panel) 85%,transparent)}
+.agenda-actions button:hover{background:var(--panel);box-shadow:var(--shadow)}
+.agenda-actions [data-delete-event]{color:#b73336}
+.dark .agenda-actions [data-delete-event]{color:#ff978d}
+#delete-event .subtle{margin-top:1em}
+#delete-event .form-actions button{height:46px;font-size:16px}
 .agenda [data-act=addEvent]{width:100%;border-radius:2em;margin-top:1.1em}
 dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw,clamp(495px,32vw,635px));max-width:100vw;height:100dvh;max-height:100dvh;padding:clamp(18px,2vw,36px)}
 .event-panel[open]{display:flex;flex-direction:column;overflow:hidden}
@@ -415,7 +434,7 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
 .event-fields{display:flex;flex-direction:column;min-height:0;gap:clamp(14px,2.4dvh,28px);padding:5px;margin:-5px;overflow:auto}
 .event-fields>*{flex:none}
 #event-form .field{margin:0;min-width:0;color:var(--muted)}
-#event-form .field input{min-width:0;min-height:48px;color:var(--ink);padding-inline:10px}
+#event-form .field :is(input,textarea){min-width:0;min-height:48px;color:var(--ink);padding-inline:10px}
 #event-form input[name=title]{font-size:1.25em}
 .all-day{display:flex;align-items:center;gap:.6em;font-weight:560;cursor:pointer;min-height:40px}
 .all-day svg{color:var(--muted)}
@@ -440,8 +459,8 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
 @media (max-width:415px){
   .event-dates{gap:12px 6px}
   #event-form .field input{font-size:16px;padding-inline:5px}
-  .agenda-item{display:flex;flex-wrap:wrap}
-  .agenda-item strong{width:100%}
+  .agenda-item{gap:.4em;padding:.7em}
+  .agenda-actions{flex-direction:column}
 }
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0 16px}
 .metrics div{background:var(--soft);border-radius:14px;padding:13px;font-weight:630;font-size:1.2em}
