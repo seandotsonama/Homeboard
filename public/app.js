@@ -8,7 +8,7 @@ const widgets = {
   weather:["Weather","cloud","Current conditions and hourly forecast"],
   radar:["Radar","radar","Local precipitation and playback"],
   notes:["Notes","note","Shared, editable sticky notes"],
-  timer:["Timer","timer","Countdown or alarm on this screen"],
+  timer:["Timer","timer","Two countdowns or alarms on this screen"],
   news:["Top stories","news","Headlines by topic from BBC News"],
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
   calendar:["Calendar","calendar","Browse the days of each month"]
@@ -36,7 +36,6 @@ const paths = {
   plus:'<path d="M5 12h14M12 5v14"/>', minus:'<path d="M5 12h14"/>', close:'<path d="m6 6 12 12M6 18 18 6"/>',
   play:'<path d="M6 3.7q0-1.3 1-0.7L21 12 7 21q-1 .6-1-.7Z" fill="currentColor" stroke="none"/>',
   pause:'<path d="M8 5v14M16 5v14" stroke-width="4"/>',
-  stop:'<rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none"/>',
   timer:'<circle cx="12" cy="13.6" r="8.3"/><path d="M9.5 2h5m-2.5 0v3m6.2 2.5L20.5 5M12 9.2v4.5l2.6 1.5"/>',
   alarm:'<circle cx="12" cy="13.2" r="8.2"/><path d="M2.4 6.4 6 2.8M18 2.8l3.6 3.6M6.3 19.2 4.5 21.5m13.2-2.3 1.8 2.3M12 9v4.2l3 1.7"/>',
   speaker:'<path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
@@ -589,7 +588,8 @@ function renderCalendar(){
   updateWidget("calendar",`<div class="widget-head"><h2 class="widget-title">${icon("calendar")}${fmt(month,{month:"long",year:"numeric"})}</h2><div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}</div></div><div class="month">${days}</div>`);
 }
 const timerAlert=$("#timer-alert"), enableSound=$("#timer-enable");
-let timer, timerTick, audio, chime, ringing, ringTime, soundTest;
+const timers=[null,null];
+let nextTimer, timerTick, audio, chime, ringing, ringTime, soundTest;
 const digits=n=>String(n).padStart(2,"0");
 const alarmDay=date=>date.toDateString()===new Date().toDateString()?"Today":"Tomorrow";
 function timerText(ms){
@@ -621,7 +621,7 @@ function playChime(repeat,start=0){
 }
 function syncSound(){
   const ready=audio?.state==="running";
-  const target=timer?.end&&ready?audio.currentTime+(timer.end-Date.now())/1000:null;
+  const target=nextTimer&&ready?audio.currentTime+(nextTimer.end-Date.now())/1000:null;
   if(ringing&&(target===null||Math.abs(target-ringTime)>.25)){
     ringing.stop();
     ringing=null;
@@ -630,17 +630,26 @@ function syncSound(){
     ringTime=target;
     ringing=playChime(true,target);
   }
-  enableSound.hidden=!timer?.end||ready||timerAlert.open;
-  if(timerAlert.open)$("#timer-detail").textContent=ready?(timer.duration?timerText(timer.duration)+" countdown":"Alarm"):"Sound unavailable on this screen";
+  enableSound.hidden=!nextTimer||ready||timerAlert.open;
+  if(timerAlert.open){
+    const number=timers.indexOf(nextTimer)+1;
+    const label=nextTimer.duration?"Timer "+number+" · "+timerText(nextTimer.duration):"Alarm "+number;
+    $("#timer-detail").textContent=ready?label:label+" · Sound unavailable on this screen";
+  }
 }
 enableSound.onclick=()=>{
   try{prepareSound();syncSound()}catch{notify("Sound is unavailable on this screen")}
 };
-function setTimer(next){
-  timer=next;
-  if(timer)sessionStorage.setItem("homeboard-timer",JSON.stringify(timer));
+function updateTimers(){
+  if(timers.some(Boolean))sessionStorage.setItem("homeboard-timer",JSON.stringify(timers));
   else sessionStorage.removeItem("homeboard-timer");
-  if(timer?.end){
+  const first=timers.filter(t=>t?.end).sort((a,b)=>a.end-b.end)[0];
+  if(first!==nextTimer){
+    ringing?.stop();
+    ringing=null;
+    nextTimer=first;
+  }
+  if(nextTimer){
     try{prepareSound()}catch{notify("Sound is unavailable on this screen")}
   }
   renderTimer();
@@ -649,65 +658,88 @@ function setTimer(next){
 }
 function tickTimer(){
   clearTimeout(timerTick);
-  if(!timer?.end)return;
-  const left=timer.end-Date.now();
-  if(left<=0){
+  if(!nextTimer)return;
+  const now=Date.now();
+  if(nextTimer.end<=now){
     if(!timerAlert.open){
       soundTest?.stop();
-      $("#timer-message").textContent=timer.duration?"Time’s up":shortTime(new Date(timer.end));
+      $("#timer-message").textContent=nextTimer.duration?"Time’s up":shortTime(new Date(nextTimer.end));
       timerAlert.showModal();
       syncSound();
     }
     return;
   }
-  if(timer.duration&&$("#time-left")){
-    $("#time-left").textContent=timerText(left);
-    $("#time-left").classList.toggle("long",left>3599000);
-    $(".timer-progress").style.strokeDashoffset=100*(1-left/timer.duration);
-  }else if($("#alarm-day"))$("#alarm-day").textContent=alarmDay(new Date(timer.end));
-  timerTick=setTimeout(tickTimer,timer.duration?left%1000||1000:Math.min(left,30000));
+  let delay=Math.min(nextTimer.end-now,timers.some(t=>t?.duration&&t.end)?1000:30000);
+  for(const face of $$("[data-timer-index]")){
+    const timer=timers[face.dataset.timerIndex];
+    if(!timer.end)continue;
+    if(timer.duration){
+      const left=timer.end-now,display=$("[role=timer]",face);
+      display.textContent=timerText(left);
+      display.classList.toggle("long",left>3599000);
+      $(".timer-progress",face).style.strokeDashoffset=100*(1-left/timer.duration);
+      delay=Math.min(delay,left%1000||1000);
+    }else $(".alarm-time span",face).textContent=alarmDay(new Date(timer.end));
+  }
+  timerTick=setTimeout(tickTimer,delay);
 }
 $("#timer-alert button").onclick=()=>timerAlert.close();
-timerAlert.onclose=()=>setTimer(null);
+timerAlert.onclose=()=>{
+  timers[timers.indexOf(nextTimer)]=null;
+  updateTimers();
+};
 function renderTimer(){
-  if(!$("#timer"))return;
-  let body,heading=widgets.timer;
-  if(!timer){
-    body=`<div class="timer-empty">${icon("timer")}Set timer or alarm</div>`;
-  }else if(timer.duration){
-    const left=timer.remaining??Math.max(0,timer.end-Date.now());
-    const control=timer.remaining?btn("resumeTimer","play","Resume countdown"):btn("pauseTimer","pause","Pause countdown");
-    body=`${control}<div class="timer-dial">
-      <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="93"/><circle class="timer-progress" cx="100" cy="100" r="93" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100*(1-left/timer.duration)}" transform="rotate(-90 100 100)"/></svg>
-      <div><b id="time-left" role="timer" class="${left>3599000?"long":""}">${timerText(left)}</b><span>${timer.remaining?"Paused":"Ends "+shortTime(new Date(timer.end))}</span></div>
-    </div>${btn("stopTimer","stop","Stop countdown")}`;
-  }else{
-    const date=new Date(timer.end);
-    heading=["Alarm","alarm"];
-    body=`<div class="alarm-time"><b>${shortTime(date)}</b><span id="alarm-day">${alarmDay(date)}</span><button data-act="stopTimer" class="secondary">Cancel alarm</button></div>`;
+  const manager=$(".timer-manager",panel);
+  if(!$("#timer")&&!manager)return;
+  const full=timers.every(Boolean),first=timers.find(Boolean);
+  const heading=full?["Timers","timer"]:first&&!first.duration?["Alarm","alarm"]:widgets.timer;
+  const faces=timers.map((timer,index)=>{
+    if(!timer)return "";
+    const label=(timer.duration?"Timer ":"Alarm ")+(index+1);
+    let body;
+    if(timer.duration){
+      const left=timer.remaining??Math.max(0,timer.end-Date.now());
+      const control=timer.remaining?btn("resumeTimer","play","Resume "+label):btn("pauseTimer","pause","Pause "+label);
+      body=`${control}<div class="timer-dial">
+        <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="93"/><circle class="timer-progress" cx="100" cy="100" r="93" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100*(1-left/timer.duration)}" transform="rotate(-90 100 100)"/></svg>
+        <div>${full?`<small>${label}</small>`:""}<b role="timer" class="${left>3599000?"long":""}">${timerText(left)}</b><span>${timer.remaining?"Paused":"Ends "+shortTime(new Date(timer.end))}</span></div>
+      </div>${btn("stopTimer","close","Stop "+label)}`;
+    }else{
+      const date=new Date(timer.end);
+      body=`<div class="alarm-time">${full?`<small>${label}</small>`:""}<b>${shortTime(date)}</b><span>${alarmDay(date)}</span>
+        ${full?btn("stopTimer","close","Cancel "+label):'<button data-act="stopTimer" class="secondary">Cancel alarm</button>'}</div>`;
+    }
+    return `<div class="timer-face" role="group" aria-label="${label}" data-timer-index="${index}">${body}</div>`;
+  }).join("");
+  const empty=`<div class="timer-face"><div class="timer-empty">${icon("timer")}Set timer or alarm</div></div>`;
+  const list=`<div class="timer-list${full?" paired":""}">${faces||empty}</div>`;
+  if(manager){
+    if(full)manager.innerHTML=list;
+    else {manager.remove();panel.close()}
   }
-  updateWidget("timer",`<div class="widget-head"><h2 class="widget-title">${icon(heading[1])}${heading[0]}</h2>
-    <button data-act="timer" aria-label="Set timer or alarm" aria-haspopup="dialog" class="square colored">${icon("plus")}</button></div>
-    <div class="timer-face">${body}</div>`);
+  const add=full?"":`<button data-act="timer" aria-label="${first?"Add":"Set"} timer or alarm" aria-haspopup="dialog" class="square colored">${icon("plus")}</button>`;
+  updateWidget("timer",`<div class="widget-head"><h2 class="widget-title">${icon(heading[1])}${heading[0]}</h2>${add}</div>${list}`);
 }
 
 function timerPopup(){
-  const duration=(timer?.duration||900000)/1000;
-  const when=timer&&!timer.duration?new Date(timer.end):new Date(2000,0,1,7,30);
-  let alarm=!!timer&&!timer.duration, pm=when.getHours()>=12;
+  if(timers.every(Boolean)){
+    modal("Timers",'<div class="timer-manager"></div><p class="subtle">Stop one to add another.</p>');
+    return renderTimer();
+  }
+  let alarm=false,pm=false;
   const unit=(label,value,max,min=0)=>`<div class="timer-unit">
     ${btn("increase","up","Increase "+label,"step")}
     <input inputmode="numeric" maxlength="2" autocomplete="off" aria-label="${label}" value="${digits(value)}" data-min="${min}" data-max="${max}">
     <span>${label}</span>${btn("decrease","down","Decrease "+label,"step")}</div>`;
-  modal("Timer & alarm",`<div class="timer-modes">
+  modal(timers.some(Boolean)?"Add timer or alarm":"Timer & alarm",`<div class="timer-modes">
     <button id="mode-countdown">${icon("timer")}Countdown</button><button id="mode-alarm">${icon("alarm")}Alarm</button>
     </div><form id="timer-form">
     <div id="countdown-fields">
-      <div class="timer-units">${unit("Hours",Math.floor(duration/3600),99)}<b>:</b>${unit("Minutes",Math.floor(duration/60)%60,59)}<b>:</b>${unit("Seconds",duration%60,59)}</div>
+      <div class="timer-units">${unit("Hours",0,99)}<b>:</b>${unit("Minutes",15,59)}<b>:</b>${unit("Seconds",0,59)}</div>
       <div class="timer-presets">${[1,5,10,15,30].map(m=>`<button type="button" data-minutes="${m}">${m} min</button>`).join("")}</div>
     </div>
     <div id="alarm-fields">
-      <div class="timer-units">${unit("Hours",when.getHours()%12||12,12,1)}<b>:</b>${unit("Minutes",when.getMinutes(),59)}
+      <div class="timer-units">${unit("Hours",7,12,1)}<b>:</b>${unit("Minutes",30,59)}
         <div class="timer-period"><button type="button">AM</button><button type="button">PM</button></div>
       </div>
       <div class="alarm-preview" aria-live="polite">${icon("calendar")}<span></span></div>
@@ -715,7 +747,6 @@ function timerPopup(){
     <div class="timer-sound"><button type="button" class="text-btn" id="test-sound">${icon("speaker")}Test sound</button>
       <span role="status">Keep Homeboard open on this screen.</span></div>
     <button class="primary" type="submit"></button>
-    ${timer?`<p class="timer-replace">This will replace the current ${timer.duration?"timer":"alarm"}.</p>`:""}
     </form>`,"timer-setup");
   const form=$("#timer-form"), submit=$("[type=submit]",form);
   const countdown=$("#countdown-fields"),alarmFields=$("#alarm-fields");
@@ -788,7 +819,9 @@ function timerPopup(){
     e.preventDefault();
     if(submit.disabled)return;
     const ms=length();
-    setTimer(alarm?{end:alarmTime().getTime()}:{duration:ms,end:Date.now()+ms});
+    const index=timers.indexOf(null);
+    timers[index]=alarm?{end:alarmTime().getTime()}:{duration:ms,end:Date.now()+ms};
+    updateTimers();
     panel.close();
   };
   selectMode(alarm);
@@ -1054,9 +1087,14 @@ document.addEventListener("click",async e=>{
   if(!b||b.disabled||ignoreClick||!state)return;
   const d=b.dataset;
   if(d.page==="timer"||d.act==="timer")return timerPopup();
-  if(d.act==="stopTimer")return setTimer(null);
-  if(d.act==="pauseTimer")return setTimer({duration:timer.duration,remaining:Math.max(1,timer.end-Date.now())});
-  if(d.act==="resumeTimer")return setTimer({duration:timer.duration,end:Date.now()+timer.remaining});
+  const face=b.closest("[data-timer-index]");
+  if(face){
+    const index=face.dataset.timerIndex,timer=timers[index];
+    if(d.act==="stopTimer")timers[index]=null;
+    if(d.act==="pauseTimer")timers[index]={duration:timer.duration,remaining:Math.max(1,timer.end-Date.now())};
+    if(d.act==="resumeTimer")timers[index]={duration:timer.duration,end:Date.now()+timer.remaining};
+    return updateTimers();
+  }
   if(d.page){
     panel.close();
     if(d.page===(board.dataset.view||"home"))return;
@@ -1140,14 +1178,19 @@ setInterval(()=>{if(!document.hidden&&!draft&&$("#cameras")&&!viewing)loadBlink(
 document.addEventListener("fullscreenchange",appearance);
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden){stopRadar();stopVideo();return}
-  if(timer?.end&&!timerAlert.open){tickTimer();syncSound()}
+  if(nextTimer&&!timerAlert.open){tickTimer();syncSound()}
   clock();sync();if(state&&!draft){refresh();loadBlink()}
 });
 const savedTimer=sessionStorage.getItem("homeboard-timer");
 if(savedTimer){
   let saved;
   try{saved=JSON.parse(savedTimer)}catch{sessionStorage.removeItem("homeboard-timer")}
-  if(Number.isFinite(saved?.end)||Number.isFinite(saved?.remaining))setTimer(saved);
+  const entries=Array.isArray(saved)?saved:[saved];
+  timers.forEach((_,i)=>{
+    const item=entries[i];
+    if(Number.isFinite(item?.end)||Number.isFinite(item?.remaining))timers[i]=item;
+  });
+  updateTimers();
 }
 setInterval(clock,10000);
 setInterval(sync,5000);
