@@ -176,6 +176,7 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
 .member-tag::before{content:"";flex:none;width:.74em;height:.74em;border-radius:50%;background:var(--member);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 14%,transparent)}
 .review-item .member-tag,#review-form .member-tag{display:flex;margin-bottom:5px}
 #review-form .member-tag{margin-bottom:18px}
+#review-form .event-dates{grid-template-columns:repeat(auto-fit,minmax(145px,1fr));row-gap:0}
 .cal-next .member-tag{margin-right:0}
 .member-settings{width:min(680px,94vw)}
 #member-form>.subtle{line-height:1.5;margin-bottom:18px}

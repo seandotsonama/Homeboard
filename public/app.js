@@ -758,17 +758,21 @@ function addEvent(day){
 }
 function showReviews(){
   const reviews=calendarData.reviews;
-  modal("Check dates",`<p class="subtle">${calendarAdmin?"Choose a date and optional time for each note.":"Open Calendar on the host Mac to set these dates."}</p>`+
+  modal("Check dates",`<p class="subtle">${calendarAdmin?"Check the date and times for each note.":"Open Calendar on the host Mac to set these dates."}</p>`+
     reviews.map(item=>`<div class="review-item"><span>${memberTag(item.member)}<b>${safe(item.review)}</b><small>Received ${safe(item.received)}</small></span>
       ${calendarAdmin?`<button class="text-btn" data-review="${item.id}">Set date</button>`:""}</div>`).join(""));
 }
 function reviewNote(id){
   const item=calendarData.reviews.find(entry=>entry.id===id);
   if(!item||!calendarAdmin)return;
-  modal("Set event date",`<form id="review-form">${memberTag(item.member)}
+  modal("Review event",`<form id="review-form">${memberTag(item.member)}
     <label class="field">Title<input required name="title" maxlength="1600" value="${safe(item.review)}"></label>
     <label class="field">Date<input required name="date" type="date"></label>
-    <label class="field">Time · Eastern, leave blank for all day<input name="time" type="time"></label>
+    <div class="event-dates">
+      <label class="field">Start time<input name="time" type="time"></label>
+      <label class="field">End time<input name="endTime" type="time"></label>
+    </div>
+    <p class="subtle">Times are Eastern. Leave both blank for all day, or enter just a start time for one hour.</p>
     <p class="form-error" role="alert"></p>
     <div class="form-actions"><button type="button" class="quiet" data-act="reviews">Back</button><button class="primary">Add to calendar</button></div></form>`);
   $("#review-form").onsubmit=async e=>{
