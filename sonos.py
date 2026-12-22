@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ accounts = json.loads(account_file.read_text()) if account_file.exists() else {}
 pending = {}
 artwork = {}
 spotify_token = {}
+spotify_pending = {}
 sonos_login = "https://api.sonos.com/login/v3/oauth"
 services = {"AVTransport": "MediaRenderer/", "RenderingControl": "MediaRenderer/", "ContentDirectory": "MediaServer/"}
 failures = (OSError, ValueError, ET.ParseError, KeyError, IndexError)
@@ -265,8 +267,11 @@ def save_accounts():
 
 def token(provider, client, **fields):
     url = sonos_login + "/access" if provider == "sonos" else "https://accounts.spotify.com/api/token"
-    auth = base64.b64encode(f"{client['key']}:{client['secret']}".encode()).decode()
-    result = read_json(Request(url, urlencode(fields).encode(), {"Authorization": "Basic " + auth}))
+    request = Request(url, urlencode(fields).encode())
+    if client:
+        auth = base64.b64encode(f"{client['key']}:{client['secret']}".encode()).decode()
+        request.add_header("Authorization", "Basic " + auth)
+    result = read_json(request)
     result["until"] = time.time() + int(result["expires_in"]) - 60
     return result
 
@@ -301,6 +306,7 @@ def connect(body):
             pending.clear()
         else:
             spotify_token.clear()
+            spotify_pending.clear()
         save_accounts()
         return {}
     if not all(isinstance(body.get(k), str) and body[k].strip() for k in ("key", "secret")):
@@ -308,6 +314,7 @@ def connect(body):
     client = {k: body[k].strip() for k in ("key", "secret")}
     if provider == "spotify":
         spotify_token.update(token("spotify", client, grant_type="client_credentials"))
+        spotify_pending.clear()
         accounts["spotify"] = client
         save_accounts()
         return {}
@@ -349,6 +356,120 @@ def callback(handler, args):
             return handler.send_error(409, "This account does not include the local Sonos rooms.")
         except failures:
             return handler.send_error(502, "Could not verify the Sonos account. Return to Music and try again.")
+
+
+def spotify_login(h, body):
+    client = accounts.get("spotify")
+    if not client:
+        raise RuntimeError("Set up Spotify search on the host Mac first.")
+    spotify_pending.clear()
+    if body.get("disconnect") is True:
+        client.pop("library", None)
+        save_accounts()
+        return h.reply({"ok": True})
+    host = h.headers["Host"]
+    if not re.fullmatch(r"127\.0\.0\.1:\d{1,5}", host):
+        raise RuntimeError("Open Music using 127.0.0.1 on the host Mac to sign in.")
+    redirect = "http://" + host + "/callback"
+    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    spotify_pending.update(state=state, verifier=verifier, redirect=redirect, until=time.time() + 600)
+    url = "https://accounts.spotify.com/authorize?" + urlencode(dict(
+        client_id=client["key"], response_type="code", redirect_uri=redirect, state=state,
+        scope="playlist-read-private playlist-read-collaborative", code_challenge_method="S256", code_challenge=challenge))
+    return h.reply({"url": url}, cookie=f"hb_spotify={state}; Path=/callback; HttpOnly; SameSite=Lax; Max-Age=600")
+
+
+def spotify_callback(h, args):
+    with account_lock:
+        state = spotify_pending.get("state")
+        if (h.server.server_port != 8788 or not state or state != args.get("state", [None])[0]
+                or h.headers["Host"] != urlsplit(spotify_pending["redirect"]).netloc
+                or f"hb_spotify={state}" not in h.headers.get("Cookie", "").split("; ")):
+            return h.send_error(403, "Return to Music on the host Mac and sign in again.")
+        login = spotify_pending.copy()
+        spotify_pending.clear()
+        status = "cancelled" if "error" in args else "expired"
+        if login["until"] > time.time() and args.get("code"):
+            try:
+                client = accounts["spotify"]
+                auth = token("spotify", None, grant_type="authorization_code", client_id=client["key"],
+                             code=args["code"][0], redirect_uri=login["redirect"], code_verifier=login["verifier"])
+                if auth.get("refresh_token") and auth.get("access_token"):
+                    client["library"] = auth
+                    save_accounts()
+                    status = "connected"
+                else:
+                    status = "failed"
+            except failures:
+                status = "failed"
+    h.send_response(303)
+    h.send_header("Set-Cookie", "hb_spotify=; Path=/callback; HttpOnly; SameSite=Lax; Max-Age=0")
+    h.send_header("Location", "/?playlists=" + status + "#music")
+    h.end_headers()
+
+
+def spotify_playlists(offset):
+    if not 0 <= offset <= 100000:
+        raise ValueError()
+    with account_lock:
+        client = accounts.get("spotify", {})
+        auth = client.get("library")
+        page = dict(pins=accounts.get("pins", []), items=[], linked=bool(auth))
+        if not auth:
+            return page
+        url = "https://api.spotify.com/v1/me/playlists?" + urlencode(dict(limit=50, offset=offset))
+        try:
+            if auth["until"] <= time.time():
+                auth.update(token("spotify", None, grant_type="refresh_token", client_id=client["key"],
+                                  refresh_token=auth["refresh_token"]))
+                save_accounts()
+            data = read_json(Request(url, headers={"Authorization": "Bearer " + auth["access_token"]}))
+        except HTTPError as error:
+            if error.code == 401 or (error.code == 400 and error.url == "https://accounts.spotify.com/api/token"):
+                client.pop("library", None)
+                save_accounts()
+                page.update(linked=False, message="Sign in again on the host Mac to refresh your playlists.")
+            elif error.code == 403:
+                page["message"] = "Spotify denied library access. Check the app’s users and playlist permissions."
+            else:
+                page["message"] = "Spotify couldn’t load your playlists. Try refreshing in a minute."
+            return page
+        except failures:
+            page["message"] = "Spotify is unavailable. You can still use pinned links."
+            return page
+    for item in data["items"]:
+        if not item or not re.fullmatch(r"spotify:playlist:[a-zA-Z0-9]{22}", item.get("uri") or ""):
+            continue
+        images, owner = item.get("images") or [], item.get("owner") or {}
+        page["items"].append(dict(id=item["uri"], title=item["name"], artist=owner.get("display_name") or "Spotify",
+                                  art=images[0]["url"] if images else "", fromSpotify=owner.get("id") == "spotify"))
+    if data.get("next") and data["items"] and offset + len(data["items"]) <= 100000:
+        page["next"] = offset + len(data["items"])
+    return page
+
+
+def pin_playlist(body):
+    value = body.get("link")
+    if not isinstance(value, str):
+        raise ValueError()
+    match = re.fullmatch(r"(?:https://open\.spotify\.com/(?:intl-[a-z]+/)?playlist/|spotify:playlist:)([a-zA-Z0-9]{22})/?(?:[?#].*)?", value.strip())
+    if not match:
+        raise RuntimeError("Paste a Spotify playlist link or playlist URI.")
+    uri = "spotify:playlist:" + match[1]
+    remove = body.get("remove") is True
+    if not remove:
+        try:
+            item = search(uri)[0]
+        except failures:
+            raise RuntimeError("Spotify couldn’t open this playlist. Check its sharing link and try again.")
+    with account_lock:
+        pins = [p for p in accounts.get("pins", []) if p["id"] != uri]
+        if not remove:
+            pins.insert(0, item)
+        accounts["pins"] = pins
+        save_accounts()
+        return {"ok": True}
 
 
 def search(query):
@@ -394,10 +515,14 @@ def dispatch(h, route, body=None):
     local = h.server.server_port == 8788 and h.headers["Host"].split(":")[0] in ("127.0.0.1", "localhost")
     try:
         if body is not None:
-            if route == "connect":
+            if route == "pin":
+                return h.reply(pin_playlist(body))
+            if route in ("connect", "spotify-login"):
                 if not local:
                     return h.reply({"error": "Open Music on the host Mac to connect accounts."}, 403)
                 with account_lock:
+                    if route == "spotify-login":
+                        return spotify_login(h, body)
                     return h.reply(connect(body))
             if route == "command":
                 with commands:
@@ -407,7 +532,10 @@ def dispatch(h, route, body=None):
         if route == "state":
             with ThreadPoolExecutor(max_workers=4) as pool:
                 players = list(pool.map(read_room, current_rooms().values()))
-            return h.reply(dict(rooms=players, local=local, sonos="sonos" in accounts, spotify="spotify" in accounts))
+            return h.reply(dict(rooms=players, local=local, sonos="sonos" in accounts, spotify="spotify" in accounts,
+                                playlists="library" in accounts.get("spotify", {})))
+        if route == "playlists":
+            return h.reply(spotify_playlists(int(args.get("offset", ["0"])[0])))
         if route == "art":
             key = args["room"][0]
             uri, version = artwork[key, args["slot"][0]]
@@ -460,6 +588,8 @@ def dispatch(h, route, body=None):
         return h.reply({"error": "Check the music selection and try again."}, 400)
     except (OSError, ET.ParseError):
         message = {"connect": "Couldn’t connect. Check the app credentials and try again.",
+                   "spotify-login": "Couldn’t save Spotify access. Try again from the host Mac.",
+                   "pin": "Couldn’t save pinned playlists on the host Mac.",
                    "radio": "Radio stations are unavailable right now.",
                    "search": "Spotify couldn’t complete that search. Check the link or try again."}
         return h.reply({"error": message.get(route, "Sonos didn’t respond. Check the selected room and source.")}, 503)

@@ -106,12 +106,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://ichef.bbci.co.uk https://i.scdn.co https://*.spotifycdn.com https://api.somafm.com https://somafm.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://ichef.bbci.co.uk https://i.scdn.co https://mosaic.scdn.co https://*.spotifycdn.com https://api.somafm.com https://somafm.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.send_header("Cache-Control", "private, max-age=86400" if self.path.endswith(".png") and not self.path.startswith("/api/") else "no-store")
         super().end_headers()
 
     def log_request(self, code="-", size="-"):
-        if not self.path.startswith(("/api/blink/", "/api/music/")):
+        if not self.path.startswith(("/api/blink/", "/api/music/", "/callback")):
             super().log_request(code, size)
 
     def reply(self, data, status=200, cookie=None):
@@ -133,6 +133,8 @@ class Handler(SimpleHTTPRequestHandler):
             return sonos.callback(self, parse_qs(url.query))
         if not self.valid_host():
             return self.send_error(403)
+        if url.path == "/callback":
+            return sonos.spotify_callback(self, parse_qs(url.query))
         if url.path.startswith("/api/music/"):
             return sonos.dispatch(self, url.path.removeprefix("/api/music/"))
         args = parse_qs(url.query)
