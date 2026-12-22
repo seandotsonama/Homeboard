@@ -91,12 +91,12 @@ def seconds(stamp):
     return h * 3600 + m * 60 + s
 
 
-def cover(room, uri):
+def cover(room, uri, slot="now"):
     if uri.startswith("/getaa?"):
-        key = room["id"]
+        key = room["id"], slot
         if artwork.get(key, (None,))[0] != uri:
             artwork[key] = (uri, secrets.token_hex(8))
-        return "/api/music/art?" + urlencode({"room": key, "v": artwork[key][1]})
+        return "/api/music/art?" + urlencode({"room": room["id"], "slot": slot, "v": artwork[key][1]})
     return uri if uri.startswith("https://") else ""
 
 
@@ -113,7 +113,15 @@ def read_room(room):
             media = transport(room, "GetMediaInfo")
             info["playing"] = transport(room, "GetTransportInfo")["CurrentTransportState"] in ("PLAYING", "TRANSITIONING")
             info["actions"] = [a.strip() for a in transport(room, "GetCurrentTransportActions")["Actions"].split(",")]
-            info["loaded"] = bool(media["CurrentURI"])
+            uri = media["CurrentURI"]
+            info["loaded"] = bool(uri)
+            if uri.startswith("x-sonos-htastream:"):
+                return dict(info, source="TV", title="TV audio", artist=room["name"], duration=0, elapsed=0)
+            if uri == "x-rincon-queue:" + room["id"] + "#0":
+                info["queueTrack"] = int(position["Track"] or 0)
+                info["queueSize"] = media.get("NrTracks")
+            if "spotify:" in position["TrackURI"]:
+                info["source"] = "Spotify"
             info["duration"] = seconds(position["TrackDuration"])
             info["elapsed"] = seconds(position["RelTime"])
             for data in (position["TrackMetaData"], media["CurrentURIMetaData"]):
@@ -129,12 +137,9 @@ def read_room(room):
     return info
 
 
-def browse(room, folder):
-    reply = soap(room["host"], "ContentDirectory", "Browse", ObjectID=folder, BrowseFlag="BrowseDirectChildren",
-                 Filter="*", StartingIndex=0, RequestedCount=200, SortCriteria="")
-    for item in ET.fromstring(reply["Result"]):
-        if item.findtext("{*}res"):
-            yield item
+def browse(room, folder, start=0, count=200):
+    return soap(room["host"], "ContentDirectory", "Browse", ObjectID=folder, BrowseFlag="BrowseDirectChildren",
+                Filter="*", StartingIndex=start, RequestedCount=count, SortCriteria="")
 
 
 def spotify_item(uri):
@@ -152,6 +157,19 @@ def spotify_item(uri):
 
 
 def start(room, key):
+    if key.startswith("queue|"):
+        _, player, version, index = key.split("|")
+        number = int(index)
+        if player != room["id"] or not 1 <= number <= 200:
+            raise ValueError()
+        latest = browse(room, "Q:0", number - 1, 1)
+        if latest["UpdateID"] != version or latest["NumberReturned"] != "1":
+            raise RuntimeError("The queue changed. Refresh it and choose the song again.")
+        queue = "x-rincon-queue:" + player + "#0"
+        if transport(room, "GetMediaInfo")["CurrentURI"] != queue:
+            transport(room, "SetAVTransportURI", CurrentURI=queue, CurrentURIMetaData="")
+        transport(room, "Seek", Unit="TRACK_NR", Target=number)
+        return transport(room, "Play", Speed=1)
     if re.fullmatch(r"spotify:(track|playlist|album):[a-zA-Z0-9]{22}", key):
         uri, metadata = spotify_item(key)
     elif key.startswith("radio:"):
@@ -175,8 +193,9 @@ def start(room, key):
         folder, _, item_id = key.partition("|")
         if folder not in ("FV:2", "SQ:", "A:TRACKS"):
             raise ValueError()
-        item = next((item for item in browse(room, folder) if item.get("id") == item_id), None)
-        if item is None:
+        items = ET.fromstring(browse(room, folder)["Result"])
+        item = next((item for item in items if item.get("id") == item_id), None)
+        if item is None or not item.findtext("{*}res"):
             raise RuntimeError("This selection changed. Refresh the list and try again.")
         uri = item.findtext("{*}res")
         metadata = item.findtext("{*}resMD") or ""
@@ -391,7 +410,7 @@ def dispatch(h, route, body=None):
             return h.reply(dict(rooms=players, local=local, sonos="sonos" in accounts, spotify="spotify" in accounts))
         if route == "art":
             key = args["room"][0]
-            uri, version = artwork[key]
+            uri, version = artwork[key, args["slot"][0]]
             room = next((r for r in rooms.copy().values() if r["id"] == key), None)
             if not room or args["v"][0] != version:
                 return h.send_error(404)
@@ -409,13 +428,27 @@ def dispatch(h, route, body=None):
             return h.reply(search(args["q"][0][:500]))
         if route == "radio":
             return h.reply(stations())
+        if route == "queue":
+            room = current_rooms().get(args["room"][0])
+            if not room or not room["online"] or room["group"] != room["id"]:
+                raise RuntimeError("Select an available Sonos room to see its queue.")
+            reply = browse(room, "Q:0")
+            items = []
+            for index, item in enumerate(ET.fromstring(reply["Result"]), 1):
+                items.append(dict(id=f"queue|{room['id']}|{reply['UpdateID']}|{index}", number=index,
+                                  title=item.findtext("{*}title") or f"Track {index}",
+                                  artist=item.findtext("{*}creator") or item.findtext("{*}album") or "Sonos",
+                                  art=cover(room, item.findtext("{*}albumArtURI") or "", str(index))))
+            return h.reply({"items": items, "total": int(reply["TotalMatches"])})
         if route == "library":
             room = next((r for r in current_rooms().values() if r["online"]), None)
             if not room:
                 raise RuntimeError("Connect a Sonos room to browse your library.")
             items = []
             for folder in ("FV:2", "SQ:", "A:TRACKS"):
-                for item in browse(room, folder):
+                for item in ET.fromstring(browse(room, folder)["Result"]):
+                    if not item.findtext("{*}res"):
+                        continue
                     items.append(dict(id=folder + "|" + item.attrib["id"], title=item.findtext("{*}title"),
                                       artist=item.findtext("{*}creator") or item.findtext("{*}description") or "Sonos",
                                       art=item.findtext("{*}albumArtURI") or ""))

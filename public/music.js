@@ -10,6 +10,8 @@ const picks=[
 ].map(([id,title,artist,art])=>({id:"spotify:track:"+id,title,artist,art:"https://i.scdn.co/image/ab67616d0000b273"+art}));
 
 Object.assign(paths,{
+  queue:'<path d="M3 5h18M3 11h10M3 17h7M17 11v9l6-4.5Z"/>',
+  tv:'<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M8 10v2m4-5v8m4-6v4"/>',
   speaker:'<rect x="5" y="2" width="14" height="20" rx="3"/><circle cx="12" cy="14.5" r="4"/><path d="M12 6h.01" stroke-width="2.8"/>',
   speakers:'<rect x="1" y="3" width="9" height="18" rx="2"/><rect x="14" y="3" width="9" height="18" rx="2"/><circle cx="5.5" cy="14" r="2"/><circle cx="18.5" cy="14" r="2"/>',
   sound:'<path d="M3 9h4l5-5v16l-5-5H3Z"/><path d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
@@ -24,16 +26,17 @@ Object.assign(paths,{
 
 const post=(route,body)=>request("music/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 const clockTime=s=>Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
-const image=src=>`<span class="music-cover">${icon("music")}${src?`<img alt="" referrerpolicy="no-referrer" src="${safe(src)}">`:""}</span>`;
+const image=(src,lazy=false)=>`<span class="music-cover">${icon("music")}${src?`<img alt="" referrerpolicy="no-referrer" ${lazy?"data-src":"src"}="${safe(src)}">`:""}</span>`;
 const spotifyURL=id=>"https://open.spotify.com/"+id.slice(8).replace(":","/");
 
 export function mount(host){
   const find=q=>$(q,host);
   let rooms=[], selected="", connections={}, busy=false, polling=false, version=0, editing=false;
-  let tab="spotify", results=[], searchVersion=0, timer, ready=picks[0], lastRead=0;
+  let tab="spotify", queue, results=[], searchVersion=0, timer, ready=picks[0], lastRead=0;
   const lead=()=>rooms.find(r=>r.id===selected);
   const online=()=>lead()?.online&&lead().members.every(id=>rooms.some(r=>r.id===id&&r.online&&r.group===selected));
   host.innerHTML=`<div class="music-deck">
+    <div class="music-glow" aria-hidden="true"></div>
     <div class="music-top">
       <button class="music-account" aria-label="Music connections"><b>SONOS</b><span></span>${icon("gear")}</button>
       <div class="room-list" role="group" aria-label="Play in"></div>
@@ -50,12 +53,13 @@ export function mount(host){
   </div>
   <div class="music-browser">
     <div class="browse-title"><h1>Music</h1><button class="music-settings" aria-label="Set up music">${icon("settings")}Connections</button></div>
-    <div class="music-search">${icon("search")}<input type="search" aria-label="Search music" maxlength="500" autocomplete="off" enterkeyhint="search"></div>
     <div class="sources" role="group" aria-label="Music source">
+      <button data-source="queue">${icon("queue")}Queue</button>
       <button data-source="spotify">${icon("spotify")}Spotify</button>
       <button data-source="library">${icon("favorite")}Sonos</button>
       <button data-source="radio">${icon("radio")}Radio</button>
     </div>
+    <div class="music-search">${icon("search")}<input type="search" aria-label="Search music" maxlength="500" autocomplete="off" enterkeyhint="search"></div>
     <div class="result-heading"><h2></h2><button></button></div>
     <div class="music-results" aria-live="polite"></div>
   </div>`;
@@ -63,21 +67,33 @@ export function mount(host){
   const query=find(".music-search input"), list=find(".music-results"), levels=find(".levels"), seek=find(".timeline input");
   const main=find(".play-main"), heading=find(".result-heading h2"), more=find(".result-heading button");
 
+  const artInView=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(!isIntersecting)continue;
+      artInView.unobserve(target);
+      target.src=target.dataset.src;
+    }
+  });
+
   function draw(){
     const room=lead(), grouped=room?.members.length>1, available=online(), loaded=available&&room.loaded;
-    const track=loaded?room:ready;
+    const track=loaded?room:ready, tv=loaded&&room.source==="TV";
     const selector=find(".room-list");
-    const roomButtons=rooms.map(r=>`<button data-room="${safe(r.id)}" aria-pressed="${!grouped&&selected===r.id}" ${r.online?"":"disabled"}>${safe(r.name)}${r.online?"":" · Offline"}</button>`).join("")+
+    const roomButtons=rooms.map(r=>`<button data-room="${safe(r.id)}" aria-pressed="${!grouped&&selected===r.id}" ${r.online?"":"disabled"}>${icon(r.source==="TV"?"tv":"speaker")}${safe(r.name)}${r.online?"":" · Offline"}</button>`).join("")+
       (rooms.length===2?`<button data-room="both" aria-pressed="${!!grouped}" ${rooms.every(r=>r.online)?"":"disabled"}>${icon("speakers")}Both</button>`:"");
     if(selector.dataset.last!==roomButtons){selector.innerHTML=roomButtons;selector.dataset.last=roomButtons}
     find(".music-account span").classList.toggle("connected",!!available);
-    const cover=find(".album");
-    if(cover.dataset.last!==(track.art||"")){
-      cover.innerHTML=image(track.art);
-      cover.dataset.last=track.art||"";
+    const cover=find(".album"), art=tv?"tv":track.art||"";
+    if(cover.dataset.last!==art){
+      cover.innerHTML=tv?icon("tv"):image(track.art);
+      const glow=find(".music-glow");
+      glow.replaceChildren();
+      if(track.art)glow.append($("img",cover).cloneNode());
+      cover.dataset.last=art;
     }
+    find(".transport").hidden=tv;
     find(".music-track small").textContent=!available?(room?room.name+" unavailable":"No rooms connected"):
-      !loaded?"Ready to play":room.playing?"Now playing":"Paused";
+      !loaded?"Ready to play":tv?(room.playing?"Now playing":"Connected"):(room.source?room.source+" · ":"")+(room.playing?"Now playing":"Paused");
     find(".music-track h2").textContent=track.title||"Sonos audio";
     find(".music-track p").textContent=track.artist||track.album||room?.name||"";
     const toggle=loaded&&room.playing?(room.actions.includes("Pause")?"pause":"stop"):"play";
@@ -91,7 +107,7 @@ export function mount(host){
     find(".timeline").hidden=!loaded||!room.duration;
     if(loaded&&room.duration){
       seek.max=room.duration;
-      seek.disabled=!room.actions.includes("Seek")||busy;
+      seek.disabled=busy||!room.actions.some(action=>action==="Seek"||action==="X_DLNA_SeekTime");
       seek.nextElementSibling.textContent=clockTime(room.duration);
       tick();
     }
@@ -113,6 +129,7 @@ export function mount(host){
       $("output",line).textContent=r.volume;
     });
     $$(".play-item",host).forEach(b=>b.disabled=!available||busy);
+    if(tab==="queue")markCurrent();
     if(tab==="spotify")more.textContent=connections.spotify?"":"Set up search";
   }
 
@@ -135,12 +152,20 @@ export function mount(host){
       const connected=data.sonos&&!connections.sonos;
       connections=data;
       if(connected&&panel.open&&$(".sonos-login",panel)){panel.close();notify("Sonos connected")}
+      const prior=lead();
       rooms=data.rooms;
-      const current=selected?lead():rooms.find(r=>r.playing&&r.online)||rooms.find(r=>r.online)||rooms[0];
+      const current=selected?lead():rooms.find(r=>r.online&&r.playing&&r.source!=="TV")||
+        rooms.find(r=>r.online&&r.queueTrack)||rooms.find(r=>r.online)||rooms[0];
+      const first=!selected, changed=current&&current.group!==selected;
       selected=current?.group||selected;
       lastRead=Date.now();
       draw();
-      if(configured!==data.spotify&&tab==="spotify")browse();
+      if(first&&lead()?.queueTrack)tab="queue";
+      if(tab==="queue"&&(changed||prior?.online!==lead()?.online||prior?.members.length!==lead()?.members.length||
+         (queue&&(queue.room!==selected||prior?.queueSize!==lead()?.queueSize||prior?.title!==lead()?.title)))){
+        queue=null;
+        browse();
+      }else if(configured!==data.spotify&&tab==="spotify")browse();
     }catch{
       if(requestVersion!==version)return;
       rooms.forEach(r=>r.online=false);
@@ -166,7 +191,7 @@ export function mount(host){
     if(id==="both"){
       if(!room||!other||room.members.length>1)return;
       modal("Play in both rooms",`<p class="cam-info">Choose the room whose audio to keep. The other room will join it at its own volume.</p>
-        <div class="music-choices">${rooms.map(r=>`<button class="secondary" data-keep="${safe(r.id)}">${icon("speaker")}${safe(r.name)}${r.playing?" · Playing":""}</button>`).join("")}</div>`);
+        <div class="music-choices">${rooms.map(r=>`<button class="secondary" data-keep="${safe(r.id)}">${icon("speaker")}${safe(r.name)}${r.source==="TV"?" · TV":r.playing?" · Playing":""}</button>`).join("")}</div>`);
       $$(".music-choices button",panel).forEach(b=>b.onclick=()=>{
         panel.close();
         selected=b.dataset.keep;
@@ -176,18 +201,41 @@ export function mount(host){
       modal("Separate rooms?",`<p class="cam-info">Current audio stays in ${safe(room.name)}. ${safe(other.name)} leaves the group.</p>
         <div class="form-actions"><button class="quiet" data-act="close">Cancel</button><button class="primary">Separate rooms</button></div>`);
       $(".primary",panel).onclick=()=>{panel.close();selected=id;send("separate",other.id,room)};
-    }else{selected=id;draw()}
+    }else if(id!==selected){
+      selected=id;
+      draw();
+      if(tab==="queue"){query.value="";browse()}
+    }
+  }
+
+  function markCurrent(){
+    const r=lead();
+    for(const b of $$(".play-item",list)){
+      const item=results[b.dataset.index];
+      const current=!!item.number&&item.number===r?.queueTrack&&queue?.room===selected;
+      const action=current&&r.playing?"pause":"play";
+      b.setAttribute("aria-current",current);
+      b.setAttribute("aria-label",(action==="play"?"Play ":"Pause ")+item.title+" by "+item.artist);
+      if(!b.lastElementChild.classList.contains("icon-"+action))b.lastElementChild.outerHTML=icon(action);
+    }
   }
 
   function renderResults(items,message){
+    artInView.disconnect();
     results=items;
     list.innerHTML=items.map((item,i)=>`<div class="music-row">
       <button class="play-item" data-index="${i}" aria-label="Play ${safe(item.title)} by ${safe(item.artist)}" ${online()&&!busy?"":"disabled"}>
-        ${image(item.art)}<span class="item-name"><strong>${safe(item.title)}</strong><span>${safe(item.artist)}</span></span>${icon("play")}
+        ${item.number?`<span class="queue-number">${item.number}</span>`:""}${image(item.art,true)}<span class="item-name"><strong>${safe(item.title)}</strong><span>${safe(item.artist)}</span></span>${icon("play")}
       </button>
       ${item.id.startsWith("spotify:")?`<a href="${safe(spotifyURL(item.id))}" target="_blank" rel="noopener noreferrer" aria-label="Open ${safe(item.title)} on Spotify" title="Open in Spotify">${icon("outgoing")}</a>`:""}
     </div>`).join("")||`<p class="music-empty">${safe(message||"No matches. Try another title or artist.")}</p>`;
+    $$("img[data-src]",list).forEach(img=>artInView.observe(img));
     list.scrollTop=0;
+    if(tab==="queue"){
+      markCurrent();
+      const active=$('[aria-current="true"]',list);
+      if(active&&!query.value&&list.scrollHeight>list.clientHeight)list.scrollTop=active.getBoundingClientRect().top-list.getBoundingClientRect().top-8;
+    }
   }
 
   let radio, library;
@@ -196,13 +244,25 @@ export function mount(host){
     const ticket=++searchVersion, text=query.value.trim(), term=text.toLowerCase();
     const link=/^(https:\/\/open\.spotify\.com\/|spotify:)/i.test(text);
     query.placeholder=tab==="spotify"?(connections.spotify?"Search Spotify or paste a link":"Search picks or paste a Spotify link"):
-      tab==="library"?"Search favorites and saved music":"Search stations or genres";
+      tab==="queue"?"Search this queue":tab==="library"?"Search favorites and saved music":"Search stations or genres";
     $$(".sources button",host).forEach(b=>b.setAttribute("aria-pressed",tab===b.dataset.source));
-    heading.textContent=tab==="spotify"?(text?"Search results":"Quick picks"):tab==="library"?"Sonos favorites & library":"SomaFM stations";
-    more.textContent=tab==="spotify"?(connections.spotify?"":"Set up search"):tab==="library"?"Refresh":"";
+    heading.textContent=tab==="spotify"?(text?"Search results":"Quick picks"):
+      tab==="queue"?(lead()?.members.length>1?"Group":lead()?.name||"Sonos")+" queue":tab==="library"?"Sonos favorites & library":"SomaFM stations";
+    more.textContent=tab==="spotify"?(connections.spotify?"":"Set up search"):tab==="library"||tab==="queue"?"Refresh":"";
     list.innerHTML='<p class="music-empty">Loading music…</p>';
     try{
       let items;
+      if(tab==="queue"){
+        if(!online())return renderResults([],"Choose an available room to see its queue.");
+        if(queue?.room!==selected){
+          const data=await request("music/queue?room="+encodeURIComponent(selected));
+          if(ticket!==searchVersion)return;
+          queue={...data,room:selected};
+        }
+        items=queue.items;
+        if(items.length)heading.textContent+=" · "+(items.length===queue.total?queue.total:items.length+" of "+queue.total);
+        if(!items.length)return renderResults([],"This queue is empty. Choose a track from Spotify or Sonos to get started.");
+      }
       if(tab==="radio")items=radio??=await request("music/radio");
       if(tab==="library")items=library??=await request("music/library");
       if(tab==="spotify")items=text&&(connections.spotify||link)?await request("music/search?q="+encodeURIComponent(text)):picks;
@@ -261,7 +321,12 @@ export function mount(host){
   }
 
   find(".music-account").onclick=find(".music-settings").onclick=()=>setup();
-  more.onclick=()=>{if(tab==="library"){library=null;browse()}else setup("spotify")};
+  more.onclick=()=>{
+    if(tab==="spotify")return setup("spotify");
+    if(tab==="library")library=null;
+    if(tab==="queue")queue=null;
+    browse();
+  };
   query.oninput=()=>{
     clearTimeout(timer);searchVersion++;
     timer=setTimeout(browse,tab==="spotify"&&connections.spotify?350:120);
@@ -276,11 +341,20 @@ export function mount(host){
     if(d.source){
       tab=d.source;query.value="";
       if(tab==="library")library=null;
+      if(tab==="queue")queue=null;
       clearTimeout(timer);browse();
     }
     if(d.index!==undefined){
-      ready=results[d.index];
-      send("start",ready.id);
+      const item=results[d.index], room=lead();
+      if(button.getAttribute("aria-current")==="true")return send(room.playing?"pause":"play");
+      if(room.source==="TV"){
+        modal("Switch from TV to music?",`<p class="cam-info">Playing <b>${safe(item.title)}</b> will replace TV audio in ${safe(room.name)}${room.members.length>1?" and its grouped speakers":""}.</p>
+          <div class="form-actions"><button class="quiet" data-act="close">Cancel</button><button class="primary">Play music</button></div>`);
+        $(".primary",panel).onclick=()=>{panel.close();send("start",item.id,room)};
+      }else{
+        if(!item.number)ready=item;
+        send("start",item.id);
+      }
     }
     const line=button.closest(".level");
     if(line){
@@ -305,7 +379,7 @@ export function mount(host){
   draw();browse();refreshRooms();
   let count=0;
   const interval=setInterval(()=>{
-    if(!host.isConnected){clearInterval(interval);return}
+    if(!host.isConnected){clearInterval(interval);artInView.disconnect();return}
     if(!document.hidden){tick();if(++count%4===0)refreshRooms()}
   },1000);
 }
