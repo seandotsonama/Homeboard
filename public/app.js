@@ -3,18 +3,20 @@ const $ = (q, parent = document) => parent.querySelector(q);
 const $$ = (q, parent = document) => [...parent.querySelectorAll(q)];
 const board = $("#board"), panel = $("#panel"), root = document.documentElement;
 const screenOnly = location.pathname === "/display";
-const defaults = { rows: [[["weather",4],["radar",4],["notes",4]],[["news",6],["cameras",6]]], split: 50 };
+const defaults = { rows: [[["weather",4],["radar",4],["notes",4]],[["timer",4],["cameras",4],["upcoming",4]]], split: 50 };
 const widgets = {
   weather:["Weather","cloud","Current conditions and hourly forecast"],
   radar:["Radar","radar","Local precipitation and playback"],
   notes:["Notes","note","Shared, editable sticky notes"],
+  timer:["Timer","timer","Two countdowns or alarms on this screen"],
   news:["Top stories","news","Headlines by topic from BBC News"],
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
+  upcoming:["Up Next","calendar","Next four household calendar events"],
   calendar:["Calendar","calendar","Household events and notes by text"]
 };
 const pages={
   home:["Home","home"],calendar:widgets.calendar,weather:["Weather","weather"],radar:widgets.radar,
-  cameras:["Cameras","camera"],notes:widgets.notes,news:["News","news"],settings:["Settings","gear"]
+  cameras:["Cameras","camera"],notes:widgets.notes,timer:widgets.timer,news:["News","news"],settings:["Settings","gear"]
 };
 const paths = {
   people:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 4 5v1"/>',
@@ -36,11 +38,16 @@ const paths = {
   plus:'<path d="M5 12h14M12 5v14"/>', minus:'<path d="M5 12h14"/>', close:'<path d="m6 6 12 12M6 18 18 6"/>',
   play:'<path d="M6 3.7q0-1.3 1-0.7L21 12 7 21q-1 .6-1-.7Z" fill="currentColor" stroke="none"/>',
   pause:'<path d="M8 5v14M16 5v14" stroke-width="4"/>',
+  timer:'<circle cx="12" cy="13.6" r="8.3"/><path d="M9.5 2h5m-2.5 0v3m6.2 2.5L20.5 5M12 9.2v4.5l2.6 1.5"/>',
+  alarm:'<circle cx="12" cy="13.2" r="8.2"/><path d="M2.4 6.4 6 2.8M18 2.8l3.6 3.6M6.3 19.2 4.5 21.5m13.2-2.3 1.8 2.3M12 9v4.2l3 1.7"/>',
+  speaker:'<path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
+  up:'<path d="m6 15 6-6 6 6"/>',
   down:'<path d="m6 9 6 6 6-6"/>', prev:'<path d="m15 6-6 6 6 6"/>', next:'<path d="m9 6 6 6-6 6"/>',
   location:'<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/>',
   pin:'<path d="M7 3h10l-1 8 3 3v1H5v-1l3-3Z" fill="currentColor"/><path d="M12 15v7"/>',
   reset:'<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>', undo:'<path d="m9 4-6 6 6 6M4 10h10a6 6 0 0 1 6 6v3"/>',
   redo:'<path d="m15 4 6 6-6 6m5-6H10a6 6 0 0 0-6 6v3"/>', check:'<path d="m4 12 5 5L20 6"/>',
+  pencil:'<path d="m15.5 5 3.5 3.5M4 20l4.5-1 12-12a2.5 2.5 0 0 0-3.5-3.5l-12 12Z"/><path d="M13 20h8"/>',
   trash:'<path d="M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7"/>',
   grip:'<path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1" stroke-width="3.5"/>',
   cloud:'<path d="M6.5 19a5 5 0 0 1-.5-10 6.5 6.5 0 0 1 12.5 1.8 4.2 4.2 0 0 1-.5 8.2Z"/>',
@@ -113,10 +120,11 @@ panel.addEventListener("click",e=>{
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)panel.close();
 });
 panel.addEventListener("close",()=>{
+  soundTest?.stop();soundTest=null;
   clearTimeout(searchID);
   stopVideo();
   if(!panel.matches(".drawer"))stopRadar();
-  panel.replaceChildren();
+  if(!panel.open)panel.replaceChildren();
 });
 function updateWidget(key,html){
   const target=$(`#${key} .body`);
@@ -581,7 +589,7 @@ const eventColors = {
   5:["Banana","#f6bf26"],6:["Tangerine","#f4511e"],7:["Peacock","#039be5"],8:["Graphite","#616161"],
   9:["Blueberry","#3f51b5"],10:["Basil","#0b8043"],11:["Tomato","#d50000"]
 };
-let calendarData, calendarRequest=0;
+let calendarData, agendaData, calendarRequest=0;
 function calendarMonth(){
   const today=householdDate.format(new Date());
   const first=new Date(today.slice(0,7)+"-01T12:00");
@@ -595,19 +603,58 @@ function eventTime(entry,range=false){
   if(!range)return entry.startDay&&entry.day!==entry.startDay?"Continues":start;
   const end=clock(entry.endTime);
   if(entry.startDay){
-    const date=day=>fmt(new Date(day+"T12:00"),{month:"short",day:"numeric"});
+    const date=day=>fmt(new Date(day+"T12:00"),{month:"short",day:"numeric",year:"numeric"});
     return `${date(entry.startDay)}, ${start} – ${date(entry.endDay)}, ${end}`;
   }
   return (start.slice(-2)===end.slice(-2)?start.slice(0,-3):start)+"–"+end;
 }
-function memberStyle(member){
-  return `style="--member:${member?eventColors[member.color][1]:"var(--muted)"}"`;
+function memberStyle(member,span){
+  return `style="--member:${member?eventColors[member.color][1]:"var(--muted)"}${span?";--span:"+span:""}"`;
 }
 function memberTag(member,compact=false){
   if(!member)return "";
   const {name}=member;
   const label=compact?name.split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("").toUpperCase():name;
   return `<i class="member-tag" ${memberStyle(member)} title="${safe(name)}">${safe(label)}</i>`;
+}
+let upcomingData, upcomingRefresh;
+function renderUpcoming(){
+  clearTimeout(upcomingRefresh);
+  const list=$("#upcoming .upcoming-list");
+  if(!list)return;
+  const now=Date.now(), today=householdDate.format(now);
+  const tomorrow=householdDate.format(Date.parse(today+"T12:00Z")+86400000);
+  const shortDate=day=>fmt(new Date(day+"T12:00"),{month:"short",day:"numeric"});
+  const events=(upcomingData?.events||[]).filter(entry=>entry.end>now);
+  const status=!upcomingData?"Loading calendar…":upcomingData.error?"Calendar unavailable. Retrying…":
+    !upcomingData.connected?"Connect Google Calendar on the host Mac.":"No upcoming events";
+  const rows=events.map((entry,index)=>{
+    const last=householdDate.format(entry.end-1);
+    const day=last!==entry.day?shortDate(entry.day)+" – "+shortDate(last):
+      entry.day===today?"Today":entry.day===tomorrow?"Tomorrow":
+      fmt(new Date(entry.day+"T12:00"),{weekday:"short",month:"short",day:"numeric"});
+    const minutes=Math.ceil((entry.start-now)/60000);
+    const soon=index===0&&entry.time&&minutes<=60?(minutes<=0?"Now":`In ${minutes} min`):"";
+    const range=eventTime(entry,true);
+    return `<button class="upcoming-event" data-day="${entry.day<today?today:entry.day}" aria-haspopup="dialog" ${memberStyle(entry.member)}>
+      ${memberTag(entry.member,true)||'<i class="member-tag" aria-label="Unassigned">–</i>'}
+      <span><b>${safe(entry.title)}</b><small>${day}<span> · ${range}</span></small></span>
+      <span><time>${range}</time>${soon?`<strong>${soon}</strong>`:""}</span>
+    </button>`;
+  }).join("");
+  list.innerHTML=rows||`<div class="empty">${status}</div>`;
+  if(!draft)upcomingRefresh=setTimeout(loadUpcoming,Math.min(30000,...events.map(entry=>entry.end-now)));
+}
+async function loadUpcoming(){
+  const list=$("#upcoming .upcoming-list");
+  if(!list||draft||document.hidden)return;
+  clearTimeout(upcomingRefresh);
+  let data;
+  try{data=await request("calendar/upcoming")}
+  catch{data={...upcomingData,error:true}}
+  if(!list.isConnected)return;
+  upcomingData=data;
+  renderUpcoming();
 }
 function renderCalendar(){
   if(!$("#calendar"))return;
@@ -620,6 +667,18 @@ function renderCalendar(){
     ${members.map(member=>`<div role="listitem" ${memberStyle(member)}>${memberTag(member,true)}<span>${safe(member.name)}</span></div>`).join("")}</div>`:"";
   const weekdays=full?["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]:[..."SMTWTFS"];
   const length=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+  const rows=Array.from({length},()=>[]);
+  for(const item of events){
+    if(!item.startDay)continue;
+    const i=Number(item.day.slice(-2))-1, weekday=(first.getDay()+i)%7;
+    if(i&&weekday&&item.day!==item.startDay)continue;
+    const remaining=(Date.parse(item.endDay)-Date.parse(item.day))/86400000+(item.endTime==="00:00"?0:1);
+    const span=Math.min(remaining,7-weekday,length-i);
+    let lane=0;
+    while(rows[i][lane]!==undefined)lane++;
+    rows[i][lane]={item,span,continues:remaining>span};
+    for(let j=1;j<span;j++)rows[i+j][lane]=null;
+  }
   const days=weekdays.map(d=>`<b>${d}</b>`).join("")+"<i></i>".repeat(first.getDay())+
     Array.from({length},(_,i)=>{
       const day=month+"-"+String(i+1).padStart(2,"0"), list=events.filter(item=>item.day===day);
@@ -627,9 +686,22 @@ function renderCalendar(){
       const names=[...new Set(list.map(item=>item.member?.name).filter(Boolean))];
       const dots=[...new Set(list.map(item=>item.member?.color))].slice(0,3).map(color=>
         `<i style="background:${color?eventColors[color][1]:"var(--muted)"}"></i>`).join("");
-      const chips=list.slice(0,3).map(item=>`<small ${memberStyle(item.member)}>${memberTag(item.member,true)}<time>${eventTime(item)}</time> ${safe(item.title)}</small>`).join("");
+      const row=rows[i];
+      for(const item of list){
+        if(item.startDay)continue;
+        let lane=0;
+        while(row[lane]!==undefined)lane++;
+        row[lane]={item};
+      }
+      const chips=Array.from(row.slice(0,3),slot=>{
+        if(!slot)return "<small></small>";
+        const {item,span,continues}=slot;
+        const bar=span?`class="range${item.startDay<day?" from-prior":""}${continues?" to-next":""}"`:"";
+        return `<small ${bar} ${memberStyle(item.member,span)}>${memberTag(item.member,true)}<time>${eventTime(item)}</time> ${safe(item.title)}</small>`;
+      }).join("");
+      const more=n=>{const count=row.slice(n).filter(slot=>slot!==undefined).length;return count?"+"+count:""};
       return `<button class="cal-day" data-day="${day}" aria-label="${safe([label,...names].join(", "))}" ${day===today?'aria-current="date"':""}>
-        <span>${i+1}${dots?`<i class="day-dots">${dots}</i>`:""}</span>${chips}${list.length>1?`<em data-two="${list.length>2?"+"+(list.length-2):""}" data-three="${list.length>3?"+"+(list.length-3):""}">+${list.length-1}</em>`:""}</button>`;
+        <span>${i+1}${dots?`<i class="day-dots">${dots}</i>`:""}</span>${chips}${row.length>1?`<em data-two="${more(2)}" data-three="${more(3)}">${more(1)}</em>`:""}</button>`;
     }).join("")+"<i></i>".repeat((7-(first.getDay()+length)%7)%7);
   const next=events.find(item=>item.day>=today)||events[0];
   const status=data?.error||(data?.waiting?`${data.waiting} waiting to sync`:"");
@@ -644,41 +716,97 @@ function renderCalendar(){
     <div class="month${full&&calendarData?.connected?" with-entries":""}">${days}</div>${foot}`);
 }
 async function loadCalendar(){
-  if(!$("#calendar")||draft||document.hidden)return;
-  const {month,today}=calendarMonth(), id=++calendarRequest;
+  const agenda=$("#panel[open] [data-agenda]");
+  if((!$("#calendar")&&!agenda)||draft||document.hidden)return;
+  const {month:visibleMonth,today}=calendarMonth(), id=++calendarRequest;
+  const month=agenda?agenda.dataset.agenda.slice(0,7):visibleMonth;
+  const previous=agenda?agendaData:calendarData;
   let data;
   try{data=await request("calendar?month="+month)}
-  catch{data={...(calendarData?.month===month?calendarData:{}),error:"Calendar unavailable. Retrying…"}}
-  if(id!==calendarRequest||!$("#calendar")||month!==calendarMonth().month)return;
+  catch{data={...(previous?.month===month?previous:{}),error:"Calendar unavailable. Retrying…"}}
+  if(id!==calendarRequest)return;
   const next={...data,month,today};
-  if(JSON.stringify(next)===JSON.stringify(calendarData))return;
-  calendarData=next;
-  renderCalendar();
-  const selected=$("#panel [data-agenda]")?.dataset.agenda;
-  if(selected&&panel.open)showDay(selected);
+  if($("#calendar")&&month===calendarMonth().month&&JSON.stringify(next)!==JSON.stringify(calendarData)){
+    calendarData=next;
+    renderCalendar();
+  }
+  const selected=$("#panel[open] [data-agenda]")?.dataset.agenda;
+  if(selected?.startsWith(month)&&JSON.stringify(next)!==JSON.stringify(agendaData))showDay(selected,next);
 }
-function showDay(day){
-  const list=calendarData?.month===day.slice(0,7)?calendarData.events?.filter(entry=>entry.day===day):null;
+function eventDetails(entry){
+  const date=day=>fmt(new Date(day+"T12:00"),{month:"short",day:"numeric",year:"numeric"});
+  const when=entry.startDay&&entry.time?eventTime(entry,true):
+    `${entry.startDay?date(entry.startDay)+" – "+date(entry.endDay):date(entry.day)} · ${eventTime(entry,true)}`;
+  return `<strong>${safe(entry.title)}</strong><time>${when}</time>${memberTag(entry.member)}
+    ${entry.description?`<p>${safe(entry.description)}</p>`:""}`;
+}
+function showDay(day,data=calendarData){
+  agendaData=data?.month===day.slice(0,7)?data:null;
+  const list=agendaData?.events?.filter(entry=>entry.day===day);
   const title=fmt(new Date(day+"T12:00"),{weekday:"long",month:"long",day:"numeric",year:"numeric"});
   const content=list?.length?list.map(entry=>`<div class="agenda-item" ${memberStyle(entry.member)}>
-      <strong>${safe(entry.title)}</strong><time>${eventTime(entry,true)}</time>${memberTag(entry.member)}</div>`).join(""):
-    `<p class="subtle">${safe(calendarData?.error||(!list?"Loading calendar…":"No events on this day."))}</p>`;
+      <div>${eventDetails(entry)}</div>
+      <div class="agenda-actions">
+        <button data-edit-event="${safe(entry.id)}" aria-label="Edit ${safe(entry.title)}" title="Edit event">${icon("pencil")}</button>
+        <button data-delete-event="${safe(entry.id)}" aria-label="Delete ${safe(entry.title)}" title="Delete event">${icon("trash")}</button>
+      </div></div>`).join(""):
+    `<p class="subtle">${safe(agendaData?.error||(!list?"Loading calendar…":"No events on this day."))}</p>`;
   modal(title,`<div data-agenda="${day}">
     ${list?.length?`<p class="subtle">${list.length} event${list.length===1?"":"s"}</p>`:""}${content}
-    ${calendarData?.connected?`<button class="primary" data-act="addEvent" data-date="${day}">${icon("plus")}Add event</button>`:""}
+    ${agendaData?.connected?`<button class="primary" data-act="addEvent" data-date="${day}">${icon("plus")}Add event</button>`:""}
     </div>`,"agenda");
 }
 function calendarPost(route,body){
   return request("calendar/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 }
-function addEvent(day){
-  const {month,today}=calendarMonth(), members=calendarData.members;
-  day ||= today.startsWith(month)?today:month+"-01";
+async function refreshEvent(form,day){
+  if($("#upcoming"))loadUpcoming();
+  if(!form.isConnected)return loadCalendar();
+  if($("#calendar")){
+    const start=new Date(day+"T12:00"), now=new Date(calendarMonth().today+"T12:00");
+    monthOffset=(start.getFullYear()-now.getFullYear())*12+start.getMonth()-now.getMonth();
+  }
+  showDay(day,null);
+  await loadCalendar();
+}
+function deleteEvent(entry){
+  modal("Delete event?",`<form id="delete-event">
+    <div class="agenda-item" ${memberStyle(entry.member)}><div>${eventDetails(entry)}</div></div>
+    <p class="subtle">${entry.startDay?"This removes the entire date range":"This removes the event"} from the Household calendar for everyone.</p>
+    <p class="form-error" role="alert"></p>
+    <div class="form-actions"><button type="button" class="quiet" autofocus>Cancel</button>
+      <button type="submit" class="danger">Delete event</button></div></form>`,"agenda");
+  const form=$("#delete-event"), submit=$("[type=submit]",form);
+  $(".quiet",form).onclick=()=>showDay(entry.day,agendaData);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(submit.disabled)return;
+    const error=$(".form-error",form);
+    error.textContent="";
+    submit.disabled=true;
+    submit.textContent="Deleting…";
+    try{
+      await calendarPost("events/delete",{id:entry.id,versions:entry.versions});
+    }catch(reason){
+      error.textContent=reason.message;
+      submit.disabled=false;
+      submit.textContent="Delete event";
+      return;
+    }
+    await refreshEvent(form,entry.day);
+  };
+}
+function eventForm(day,entry){
+  const {month,today}=calendarMonth(), members=[...(day?agendaData:calendarData).members];
+  day=entry?.startDay||day||(today.startsWith(month)?today:month+"-01");
   const hour=day===today?Math.min(23,Number(fmt(new Date(),{hour:"2-digit",hourCycle:"h23",timeZone:"America/New_York"}))+1):9;
-  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
-  modal("Add Event",`<form id="event-form" autocomplete="off">
+  const id=entry?.id||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+  const action=entry?"Save changes":"Add event";
+  let assigned=members.findIndex(m=>m.name===entry?.member?.name&&m.color===entry.member.color);
+  if(entry?.member&&assigned<0)assigned=members.push(entry.member)-1;
+  modal(entry?"Edit Event":"Add Event",`<form id="event-form" autocomplete="off">
     <div class="event-fields">
-      <label class="field">Title<input name="title" maxlength="1600" required placeholder="Event title"></label>
+      <label class="field">Title<input name="title" maxlength="1600" required placeholder="Event title" value="${safe(entry?.title)}"></label>
       <label class="all-day">${icon("calendar")}All day<input type="checkbox" name="allDay" role="switch"></label>
       <div class="event-dates">
         <label class="field">Starts<input required type="date" name="date" value="${day}"></label>
@@ -692,16 +820,18 @@ function addEvent(day){
       </div>
       <fieldset class="event-members"><legend>Assign to</legend>
         ${members.map((member,i)=>`<label ${memberStyle(member)}><input type="radio" name="member" value="${i}" aria-label="${safe(member.name)}">${memberTag(member,true)}${safe(member.name)}</label>`).join("")}
-        <label><input type="radio" name="member" value="" checked>Unassigned</label>
+        <label><input type="radio" name="member" value="" ${entry?.member?"":"checked"}>Unassigned</label>
       </fieldset>
+      <label class="field">Description<textarea name="description" rows="2" maxlength="8192" placeholder="Add details">${safe(entry?.description)}</textarea></label>
     </div>
     <p class="form-error" role="alert"></p>
-    <div class="form-actions"><button type="button" class="quiet" data-act="close">Cancel</button>
-      <button type="submit" class="primary">Add event</button></div>
+    <div class="form-actions"><button type="button" class="quiet">Cancel</button>
+      <button type="submit" class="primary">${action}</button></div>
   </form>`,"event-panel");
   const form=$("#event-form"), {date,time,endDate,endTime,allDay}=form.elements;
   const buttons=$$("[data-minutes]",form);
-  let minutes=60;
+  $(".quiet",form).onclick=()=>entry?showDay(entry.day,agendaData):panel.close();
+  let minutes=60, days=0;
   function markDuration(duration){
     buttons.forEach(button=>button.setAttribute("aria-pressed",Number(button.dataset.minutes)===duration));
   }
@@ -712,20 +842,44 @@ function addEvent(day){
     endTime.value=end.slice(11,16);
     markDuration(minutes);
   }
-  updateEnd();
+  if(entry){
+    allDay.checked=time.disabled=endTime.disabled=!entry.time;
+    endDate.value=entry.endDay||entry.day;
+    if(entry.time){
+      time.value=entry.time;
+      endTime.value=entry.endTime;
+      minutes=(endDate.valueAsNumber+endTime.valueAsNumber-date.valueAsNumber-time.valueAsNumber)/60000;
+      markDuration(minutes);
+    }else{
+      days=(endDate.valueAsNumber-date.valueAsNumber)/86400000;
+      time.value="09:00";
+      endTime.value="10:00";
+    }
+    if(assigned>=0)form.elements.member.value=String(assigned);
+  }else updateEnd();
   buttons.forEach(button=>button.onclick=()=>{minutes=Number(button.dataset.minutes);updateEnd()});
   allDay.onchange=()=>{
     time.disabled=endTime.disabled=allDay.checked;
     if(allDay.checked){
       if(endTime.value==="00:00"&&endDate.value>date.value)endDate.valueAsNumber-=86400000;
-    }else updateEnd();
+      days=date.value&&endDate.value>=date.value?(endDate.valueAsNumber-date.valueAsNumber)/86400000:0;
+    }else{
+      if(!time.value)time.value="09:00";
+      if(!endTime.value)endTime.value="10:00";
+      minutes=days*1440+(endTime.valueAsNumber-time.valueAsNumber)/60000;
+      if(minutes<=0||endTime.value==="00:00")minutes+=1440;
+      updateEnd();
+    }
   };
   date.onchange=time.onchange=()=>{
-    if(allDay.checked)endDate.value=date.value;
+    if(allDay.checked&&date.value)endDate.valueAsNumber=date.valueAsNumber+days*86400000;
     else updateEnd();
   };
   endDate.onchange=endTime.onchange=()=>{
-    if(allDay.checked)return;
+    if(allDay.checked){
+      if(date.value&&endDate.value>=date.value)days=(endDate.valueAsNumber-date.valueAsNumber)/86400000;
+      return;
+    }
     const duration=(endDate.valueAsNumber+endTime.valueAsNumber-date.valueAsNumber-time.valueAsNumber)/60000;
     if(duration>0)minutes=duration;
     markDuration(duration);
@@ -740,20 +894,19 @@ function addEvent(day){
     submit.textContent="Saving…";
     error.textContent="";
     try{
-      await calendarPost("events",{...values,id,allDay:allDay.checked,member:members[values.member]});
+      await calendarPost(entry?"events/edit":"events",{...values,id,versions:entry?.versions,allDay:allDay.checked,
+        member:members[values.member]===members[assigned]?undefined:members[values.member]||null});
     }catch(reason){
       error.textContent=reason.message;
       $(".event-fields",form).inert=false;
       submit.disabled=false;
-      submit.textContent="Add event";
+      submit.textContent=action;
       error.scrollIntoView({block:"nearest"});
       return;
     }
-    if(!form.isConnected)return loadCalendar();
-    const start=new Date(values.date+"T12:00"), now=new Date(calendarMonth().today+"T12:00");
-    monthOffset=(start.getFullYear()-now.getFullYear())*12+start.getMonth()-now.getMonth();
-    await loadCalendar();
-    if(form.isConnected)showDay(values.date);
+    const selected=entry?.day;
+    const keep=selected>=values.date&&(selected<values.endDate||(selected===values.endDate&&(allDay.checked||values.endTime!=="00:00")));
+    await refreshEvent(form,keep?selected:values.date);
   };
 }
 function showReviews(){
@@ -885,6 +1038,246 @@ async function calendarSetup(result){
     }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
   };
 }
+const timerAlert=$("#timer-alert"), enableSound=$("#timer-enable");
+const timers=[null,null];
+let nextTimer, timerTick, audio, chime, ringing, ringTime, soundTest;
+const digits=n=>String(n).padStart(2,"0");
+const alarmDay=date=>date.toDateString()===new Date().toDateString()?"Today":"Tomorrow";
+function timerText(ms){
+  const seconds=Math.ceil(ms/1000);
+  return (seconds>=3600?Math.floor(seconds/3600)+":":"")+digits(Math.floor(seconds/60)%60)+":"+digits(seconds%60);
+}
+function prepareSound(){
+  if(!audio){
+    audio=new AudioContext();
+    audio.onstatechange=syncSound;
+    const rate=audio.sampleRate;
+    chime=audio.createBuffer(1,rate*3,rate);
+    const samples=chime.getChannelData(0);
+    for(const [note,hz] of [659,880,1109].entries()){
+      for(let i=0;i<rate;i++){
+        const t=i/rate;
+        samples[Math.round(note*.24*rate)+i]+=.28*Math.min(1,t*100)*Math.exp(-6*t)*Math.sin(2*Math.PI*hz*t);
+      }
+    }
+  }
+  if(audio.state!=="running")audio.resume().catch(syncSound);
+}
+function playChime(repeat,start=0){
+  const source=audio.createBufferSource();
+  source.buffer=chime;source.loop=repeat;
+  source.connect(audio.destination);
+  source.start(Math.max(0,start));
+  return source;
+}
+function syncSound(){
+  const ready=audio?.state==="running";
+  const target=nextTimer&&ready?audio.currentTime+(nextTimer.end-Date.now())/1000:null;
+  if(ringing&&(target===null||Math.abs(target-ringTime)>.25)){
+    ringing.stop();
+    ringing=null;
+  }
+  if(target!==null&&!ringing){
+    ringTime=target;
+    ringing=playChime(true,target);
+  }
+  enableSound.hidden=!nextTimer||ready||timerAlert.open;
+  if(timerAlert.open){
+    const number=timers.indexOf(nextTimer)+1;
+    const label=nextTimer.duration?"Timer "+number+" · "+timerText(nextTimer.duration):"Alarm "+number;
+    $("#timer-detail").textContent=ready?label:label+" · Sound unavailable on this screen";
+  }
+}
+enableSound.onclick=()=>{
+  try{prepareSound();syncSound()}catch{notify("Sound is unavailable on this screen")}
+};
+function updateTimers(){
+  if(timers.some(Boolean))sessionStorage.setItem("homeboard-timer",JSON.stringify(timers));
+  else sessionStorage.removeItem("homeboard-timer");
+  const first=timers.filter(t=>t?.end).sort((a,b)=>a.end-b.end)[0];
+  if(first!==nextTimer){
+    ringing?.stop();
+    ringing=null;
+    nextTimer=first;
+  }
+  if(nextTimer){
+    try{prepareSound()}catch{notify("Sound is unavailable on this screen")}
+  }
+  renderTimer();
+  tickTimer();
+  syncSound();
+}
+function tickTimer(){
+  clearTimeout(timerTick);
+  if(!nextTimer)return;
+  const now=Date.now();
+  if(nextTimer.end<=now){
+    if(!timerAlert.open){
+      soundTest?.stop();
+      $("#timer-message").textContent=nextTimer.duration?"Time’s up":shortTime(new Date(nextTimer.end));
+      timerAlert.showModal();
+      syncSound();
+    }
+    return;
+  }
+  let delay=Math.min(nextTimer.end-now,timers.some(t=>t?.duration&&t.end)?1000:30000);
+  for(const face of $$("[data-timer-index]")){
+    const timer=timers[face.dataset.timerIndex];
+    if(!timer.end)continue;
+    if(timer.duration){
+      const left=timer.end-now,display=$("[role=timer]",face);
+      display.textContent=timerText(left);
+      display.classList.toggle("long",left>3599000);
+      $(".timer-progress",face).style.strokeDashoffset=100*(1-left/timer.duration);
+      delay=Math.min(delay,left%1000||1000);
+    }else $(".alarm-time span",face).textContent=alarmDay(new Date(timer.end));
+  }
+  timerTick=setTimeout(tickTimer,delay);
+}
+$("#timer-alert button").onclick=()=>timerAlert.close();
+timerAlert.onclose=()=>{
+  timers[timers.indexOf(nextTimer)]=null;
+  updateTimers();
+};
+function renderTimer(){
+  const manager=$(".timer-manager",panel);
+  if(!$("#timer")&&!manager)return;
+  const full=timers.every(Boolean),first=timers.find(Boolean);
+  const heading=full?["Timers","timer"]:first&&!first.duration?["Alarm","alarm"]:widgets.timer;
+  const faces=timers.map((timer,index)=>{
+    if(!timer)return "";
+    const label=(timer.duration?"Timer ":"Alarm ")+(index+1);
+    let body;
+    if(timer.duration){
+      const left=timer.remaining??Math.max(0,timer.end-Date.now());
+      const control=timer.remaining?btn("resumeTimer","play","Resume "+label):btn("pauseTimer","pause","Pause "+label);
+      body=`${control}<div class="timer-dial">
+        <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="93"/><circle class="timer-progress" cx="100" cy="100" r="93" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100*(1-left/timer.duration)}" transform="rotate(-90 100 100)"/></svg>
+        <div>${full?`<small>${label}</small>`:""}<b role="timer" class="${left>3599000?"long":""}">${timerText(left)}</b><span>${timer.remaining?"Paused":"Ends "+shortTime(new Date(timer.end))}</span></div>
+      </div>${btn("stopTimer","close","Stop "+label)}`;
+    }else{
+      const date=new Date(timer.end);
+      body=`<div class="alarm-time">${full?`<small>${label}</small>`:""}<b>${shortTime(date)}</b><span>${alarmDay(date)}</span>
+        ${full?btn("stopTimer","close","Cancel "+label):'<button data-act="stopTimer" class="secondary">Cancel alarm</button>'}</div>`;
+    }
+    return `<div class="timer-face" role="group" aria-label="${label}" data-timer-index="${index}">${body}</div>`;
+  }).join("");
+  const empty=`<div class="timer-face"><div class="timer-empty">${icon("timer")}Set timer or alarm</div></div>`;
+  const list=`<div class="timer-list${full?" paired":""}">${faces||empty}</div>`;
+  if(manager){
+    if(full)manager.innerHTML=list;
+    else {manager.remove();panel.close()}
+  }
+  const add=full?"":`<button data-act="timer" aria-label="${first?"Add":"Set"} timer or alarm" aria-haspopup="dialog" class="square colored">${icon("plus")}</button>`;
+  updateWidget("timer",`<div class="widget-head"><h2 class="widget-title">${icon(heading[1])}${heading[0]}</h2>${add}</div>${list}`);
+}
+
+function timerPopup(){
+  if(timers.every(Boolean)){
+    modal("Timers",'<div class="timer-manager"></div><p class="subtle">Stop one to add another.</p>');
+    return renderTimer();
+  }
+  let alarm=false,pm=false;
+  const unit=(label,value,max,min=0)=>`<div class="timer-unit">
+    ${btn("increase","up","Increase "+label,"step")}
+    <input inputmode="numeric" maxlength="2" autocomplete="off" aria-label="${label}" value="${digits(value)}" data-min="${min}" data-max="${max}">
+    <span>${label}</span>${btn("decrease","down","Decrease "+label,"step")}</div>`;
+  modal(timers.some(Boolean)?"Add timer or alarm":"Timer & alarm",`<div class="timer-modes">
+    <button id="mode-countdown">${icon("timer")}Countdown</button><button id="mode-alarm">${icon("alarm")}Alarm</button>
+    </div><form id="timer-form">
+    <div id="countdown-fields">
+      <div class="timer-units">${unit("Hours",0,99)}<b>:</b>${unit("Minutes",15,59)}<b>:</b>${unit("Seconds",0,59)}</div>
+      <div class="timer-presets">${[1,5,10,15,30].map(m=>`<button type="button" data-minutes="${m}">${m} min</button>`).join("")}</div>
+    </div>
+    <div id="alarm-fields">
+      <div class="timer-units">${unit("Hours",7,12,1)}<b>:</b>${unit("Minutes",30,59)}
+        <div class="timer-period"><button type="button">AM</button><button type="button">PM</button></div>
+      </div>
+      <div class="alarm-preview" aria-live="polite">${icon("calendar")}<span></span></div>
+    </div>
+    <div class="timer-sound"><button type="button" class="text-btn" id="test-sound">${icon("speaker")}Test sound</button>
+      <span role="status">Keep Homeboard open on this screen.</span></div>
+    <button class="primary" type="submit"></button>
+    </form>`,"timer-setup");
+  const form=$("#timer-form"), submit=$("[type=submit]",form);
+  const countdown=$("#countdown-fields"),alarmFields=$("#alarm-fields");
+  const fields=$$("input",countdown),timeFields=$$("input",alarmFields);
+  const number=input=>clamp(Number(input.value),Number(input.dataset.min),Number(input.dataset.max));
+  function length(){
+    const [h,m,s]=fields.map(number);
+    return (h*3600+m*60+s)*1000;
+  }
+  function alarmTime(){
+    const [h,m]=timeFields.map(number);
+    const now=new Date(),date=new Date(now);
+    date.setHours(h%12+(pm?12:0),m,0,0);
+    if(date<=now)date.setDate(date.getDate()+1);
+    return date;
+  }
+  function preview(){
+    submit.disabled=!alarm&&!length();
+    if(alarm){
+      const date=alarmTime();
+      $(".alarm-preview span").textContent=alarmDay(date)+", "+fmt(date,{month:"long",day:"numeric"})+" at "+shortTime(date);
+      $$(".timer-period button").forEach((b,i)=>b.setAttribute("aria-pressed",!!i===pm));
+    }else{
+      $$("[data-minutes]",form).forEach(b=>b.setAttribute("aria-pressed",length()===Number(b.dataset.minutes)*60000));
+    }
+  }
+  function selectMode(isAlarm){
+    alarm=isAlarm;
+    countdown.hidden=alarm;
+    alarmFields.hidden=!alarm;
+    $("#mode-countdown").setAttribute("aria-pressed",!alarm);
+    $("#mode-alarm").setAttribute("aria-pressed",alarm);
+    submit.innerHTML=alarm?icon("alarm")+"Set alarm":icon("play")+"Start timer";
+    preview();
+  }
+  $("#mode-countdown").onclick=()=>selectMode(false);
+  $("#mode-alarm").onclick=()=>selectMode(true);
+  $$(".timer-period button").forEach((b,i)=>b.onclick=()=>{pm=!!i;preview()});
+  $$("[data-minutes]",form).forEach(b=>b.onclick=()=>{
+    fields.forEach((field,i)=>field.value=i===1?digits(b.dataset.minutes):"00");
+    preview();
+  });
+  for(const input of [...fields,...timeFields]){
+    const step=by=>{
+      const min=Number(input.dataset.min),max=Number(input.dataset.max),value=number(input)+by;
+      input.value=digits(value>max?min:value<min?max:value);
+      preview();
+    };
+    input.onfocus=()=>input.select();
+    input.onclick=()=>input.select();
+    input.oninput=()=>{input.value=input.value.replace(/\D/g,"");preview()};
+    input.onblur=()=>{input.value=digits(number(input))};
+    input.onkeydown=e=>{
+      if(e.key==="ArrowUp"||e.key==="ArrowDown"){e.preventDefault();step(e.key==="ArrowUp"?1:-1)}
+    };
+    $("[data-act=increase]",input.parentElement).onclick=()=>step(1);
+    $("[data-act=decrease]",input.parentElement).onclick=()=>step(-1);
+  }
+  $("#test-sound").onclick=()=>{
+    const status=$(".timer-sound span");
+    try{
+      prepareSound();
+      soundTest?.stop();
+      const test=soundTest=playChime(false);
+      status.textContent="Listen for three notes.";
+      test.onended=()=>{if(soundTest===test)status.textContent="Keep Homeboard open on this screen."};
+    }catch{status.textContent="Sound is unavailable on this screen."}
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(submit.disabled)return;
+    const ms=length();
+    const index=timers.indexOf(null);
+    timers[index]=alarm?{end:alarmTime().getTime()}:{duration:ms,end:Date.now()+ms};
+    updateTimers();
+    panel.close();
+  };
+  selectMode(alarm);
+}
+
 function errorView(key){
   updateWidget(key,titleBar(key)+`<div class="empty">${widgets[key][0]} unavailable<button class="text-btn" data-retry="${key}">Try again</button>${key==="weather"?'<button class="text-btn admin" data-act="location">Change city</button>':""}</div>`);
 }
@@ -931,11 +1324,17 @@ const findSlot=(id,layout=draft)=>{
   const r=layout.rows.findIndex(row=>row.some(([key])=>key===id));
   return [r,layout.rows[r].findIndex(([key])=>key===id)];
 };
+function rowWidths(row){
+  const widths=row.map(([,w])=>w);
+  const space=12-widths.reduce((sum,w)=>sum+w,0);
+  if(space>.01)widths.push(space);
+  return widths;
+}
 function applySizes(){
   const layout=draft||state.layout;
   $$(".row",board).forEach((el,i)=>{
     el.style.flex=`${i===0?layout.split:100-layout.split} 1 0px`;
-    el.style.gridTemplateColumns=layout.rows[i].map(([,w])=>`minmax(0,${w}fr)`).join(" ");
+    el.style.gridTemplateColumns=rowWidths(layout.rows[i]).map(w=>`minmax(0,${w}fr)`).join(" ");
   });
 }
 function controls(){
@@ -985,7 +1384,13 @@ function renderBoard(){
   }).join("")}${draft&&rows.length===2&&!r?'<div class="divider row-split" tabindex="0" role="separator" aria-label="Resize row heights" aria-orientation="horizontal" data-cell="height"></div>':""}</section>`).join("");
   if(!view)applySizes();
   controls();
-  renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();
+  renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();renderTimer();
+  if($("#upcoming")){
+    updateWidget("upcoming",titleBar("upcoming",icon("next")+
+      '<button class="open-calendar" data-page="calendar" aria-label="Open full calendar"></button>')+
+      '<div class="upcoming-list"></div>');
+    renderUpcoming();
+  }
   if($("#radar"))renderRadar();
   if(draft){
     if($("#weather")&&!weather)loadWeather();
@@ -1016,6 +1421,10 @@ function revise(change){
   if(JSON.stringify(before)!==JSON.stringify(draft))remember(before);
   renderBoard();
 }
+function distribute(row){
+  const spareThird=row.length===2&&row.every(([key])=>key==="timer"||key==="cameras");
+  row.forEach(cell=>cell[1]=spareThird?4:12/row.length);
+}
 function move(from,to,edge=""){
   if(from===to)return;
   const [ri,ci]=findSlot(from),[rj,cj]=findSlot(to);
@@ -1024,7 +1433,7 @@ function move(from,to,edge=""){
     if(edge&&ri!==rj&&b.length<3){
       const [cell]=a.splice(ci,1);
       b.splice(cj+(edge==="after"?1:0),0,cell);
-      for(const row of [a,b])row.forEach(c=>c[1]=12/row.length);
+      distribute(a);distribute(b);
       draft.rows=draft.rows.filter(row=>row.length);
     }else{
       a[ci][0]=to;b[cj][0]=from;
@@ -1037,18 +1446,18 @@ function toggleWidget(key){
   revise(()=>{
     if(present){
       const [r,i]=findSlot(key),row=draft.rows[r];
-      row.splice(i,1);row.forEach(c=>c[1]=12/row.length);
+      row.splice(i,1);distribute(row);
       if(!row.length)draft.rows.splice(r,1);
     }else{
       if(draft.rows.length===1&&draft.rows[0].length>=2)draft.rows.push([]);
       const row=draft.rows.reduce((a,b)=>a.length<b.length?a:b);
-      row.push([key,0]);row.forEach(c=>c[1]=12/row.length);
+      row.push([key,0]);distribute(row);
     }
   });
 }
 function chooser(){
   const active=draft.rows.flat().map(([id])=>id);
-  modal("Widgets",`<p class="subtle">Choose what appears on your home screen.</p><div class="catalog">${Object.entries(widgets).map(([key,[title,glyph,detail]])=>`<button data-toggle="${key}" aria-pressed="${active.includes(key)}" ${active.length===1&&active.includes(key)?"disabled":""}><span class="catalog-icon">${icon(glyph)}</span><span><b>${title}</b><small>${detail}</small></span><span class="switch"></span></button>`).join("")}</div><div class="form-actions"><button data-act="close" class="primary">Done</button></div>`);
+  modal("Widgets",`<p class="subtle">Choose up to six widgets for your home screen.</p><div class="catalog">${Object.entries(widgets).map(([key,[title,glyph,detail]])=>`<button data-toggle="${key}" aria-pressed="${active.includes(key)}" ${(active.includes(key)?active.length===1:active.length>=6)?"disabled":""}><span class="catalog-icon">${icon(glyph)}</span><span><b>${title}</b><small>${detail}</small></span><span class="switch"></span></button>`).join("")}</div><div class="form-actions"><button data-act="close" class="primary">Done</button></div>`);
 }
 function resize(cell,from,dx,dy){
   if(cell==="height"){
@@ -1057,7 +1466,7 @@ function resize(cell,from,dx,dy){
   }else{
     const [r,i]=cell.split(",").map(Number);
     const row=from.rows[r],total=row[i][1]+row[i+1][1];
-    const w=board.clientWidth-(row.length-1)*parseFloat(getComputedStyle(board).gap);
+    const w=board.clientWidth-(rowWidths(row).length-1)*parseFloat(getComputedStyle(board).gap);
     const min=Math.min(total/2,Math.max(3,Math.min(4,12*285/w)));
     const size=Number(clamp(row[i][1]+dx*12/w,min,total-min).toFixed(3));
     draft.rows[r][i][1]=size;draft.rows[r][i+1][1]=+(total-size).toFixed(3);
@@ -1120,7 +1529,7 @@ board.addEventListener("pointerup",e=>finishAction(e));
 board.addEventListener("pointercancel",e=>finishAction(e,true));
 board.addEventListener("lostpointercapture",e=>finishAction(e,true));
 document.addEventListener("keydown",e=>{
-  if(!draft||panel.open||action)return;
+  if(!draft||panel.open||timerAlert.open||action)return;
   if(e.key==="Escape"){
     if(picked){picked=null;controls()}else endEdit();
   }else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z"){
@@ -1136,6 +1545,16 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("button");
   if(!b||b.disabled||ignoreClick||!state)return;
   const d=b.dataset;
+  if(b.matches(".open-calendar"))monthOffset=0;
+  if(d.page==="timer"||d.act==="timer")return timerPopup();
+  const face=b.closest("[data-timer-index]");
+  if(face){
+    const index=face.dataset.timerIndex,timer=timers[index];
+    if(d.act==="stopTimer")timers[index]=null;
+    if(d.act==="pauseTimer")timers[index]={duration:timer.duration,remaining:Math.max(1,timer.end-Date.now())};
+    if(d.act==="resumeTimer")timers[index]={duration:timer.duration,end:Date.now()+timer.remaining};
+    return updateTimers();
+  }
   if(d.page){
     panel.close();
     if(d.page===(board.dataset.view||"home"))return;
@@ -1155,7 +1574,16 @@ document.addEventListener("click",async e=>{
   }
   if(d.hide)return toggleWidget(d.hide);
   if(d.toggle){toggleWidget(d.toggle);chooser();return}
-  if(d.day)return showDay(d.day);
+  if(d.day){
+    showDay(d.day);
+    if(b.closest("#upcoming"))loadCalendar();
+    return;
+  }
+  if(d.editEvent||d.deleteEvent){
+    const day=b.closest("[data-agenda]").dataset.agenda;
+    const entry=agendaData.events.find(item=>item.day===day&&item.id===(d.editEvent||d.deleteEvent));
+    return d.editEvent?eventForm(day,entry):deleteEvent(entry);
+  }
   if(d.review)return reviewNote(d.review);
   if(d.note!==undefined)return noteEditor(Number(d.note));
   if(d.camera!==undefined)return showCamera(d.camera);
@@ -1188,7 +1616,7 @@ document.addEventListener("click",async e=>{
     case "stopVideo":stopVideo();break;
     case "blinkRetry":loadBlink();break;
     case "calendarSetup":calendarSetup();break;
-    case "addEvent":addEvent(d.date);break;
+    case "addEvent":eventForm(d.date);break;
     case "calendarMembers":calendarMembers();break;
     case "reviews":showReviews();break;
     case "next":case "prev":case "today":monthOffset=d.act==="today"?0:monthOffset+(d.act==="next"?1:-1);renderCalendar();loadCalendar();break;
@@ -1204,6 +1632,7 @@ document.addEventListener("click",async e=>{
   }
 });
 function refresh(){
+  loadUpcoming();
   loadCalendar();
   if($("#weather"))loadWeather();
   if($("#news"))loadNews();
@@ -1243,8 +1672,20 @@ setInterval(()=>{if(!document.hidden&&!draft&&$("#cameras")&&!viewing)loadBlink(
 document.addEventListener("fullscreenchange",appearance);
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden){stopRadar();stopVideo();return}
+  if(nextTimer&&!timerAlert.open){tickTimer();syncSound()}
   clock();sync();if(state&&!draft){refresh();loadBlink()}
 });
+const savedTimer=sessionStorage.getItem("homeboard-timer");
+if(savedTimer){
+  let saved;
+  try{saved=JSON.parse(savedTimer)}catch{sessionStorage.removeItem("homeboard-timer")}
+  const entries=Array.isArray(saved)?saved:[saved];
+  timers.forEach((_,i)=>{
+    const item=entries[i];
+    if(Number.isFinite(item?.end)||Number.isFinite(item?.remaining))timers[i]=item;
+  });
+  updateTimers();
+}
 setInterval(clock,10000);
 setInterval(sync,5000);
 setInterval(()=>{if(state&&!draft&&!document.hidden){refresh();renderCalendar()}},5*60*1000);
