@@ -24,7 +24,7 @@ class CalendarTest(unittest.TestCase):
         self.number = "+12025550100"
         self.members = [{"name": "Sam", "number": "2025550101", "color": "9"},
                         {"name": "Alex", "number": "2025550102", "color": "6"}]
-        household.configure_members({"members": self.members})
+        household.configure_members({"members": self.members, "revision": 0})
         household.configure_sms({"account": "AC" + "1"*32, "key": "SK" + "2"*32, "secret": "test",
                                  "number": self.number})
 
@@ -261,11 +261,30 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(current[0]["time"], "")
 
     def test_duplicate_mobile_number_cannot_replace_the_saved_members(self):
-        before = household.setup_data()["members"]
-        self.members[1]["number"] = "+1 (202) 555-0101"
+        before = household.setup_data()
+        editor = household.member_settings(local=False)
+        self.assertNotIn("202555", json.dumps(editor))
+        self.assertEqual(editor["members"][0]["last4"], "0101")
+        editor["members"] = [{**self.members[0], "number": "", "index": 0},
+                             {**self.members[1], "number": "+1 (202) 555-0101"}]
         with self.assertRaisesRegex(ValueError, "same number"):
-            household.configure_members({"members": self.members})
-        self.assertEqual(household.setup_data()["members"], before)
+            household.configure_members(editor)
+        self.assertEqual(household.setup_data(), before)
+
+    def test_shared_user_edit_keeps_the_right_number_and_rejects_stale_changes(self):
+        editor = household.member_settings(local=False)
+        editor["members"] = [{"name": "Avery", "number": "", "index": 1, "color": "5"}]
+        household.configure_members(editor)
+        with self.assertRaisesRegex(ValueError, "Another screen"):
+            household.configure_members(editor)
+        self.assertEqual(household.setup_data()["members"],
+                         [{"name": "Avery", "number": "+12025550102", "color": "5"}])
+        self.sms("+12025550101", "Removed sender")
+        self.sms("+12025550102", "Dinner tomorrow")
+        household.receive_messages()
+        household.post_events()
+        events = household.calendar_data("2026-12")["events"]
+        self.assertEqual([e["member"] for e in events], [{"name": "Avery", "color": "5"}])
 
     def test_review_and_restart_after_google_saved_before_acknowledgment(self):
         self.sms("+12025550101", "Vet Friday or Saturday")
@@ -274,7 +293,7 @@ class CalendarTest(unittest.TestCase):
         self.assertFalse(data["events"])
         self.assertEqual(data["reviews"][0]["member"]["name"], "Sam")
         self.assertNotIn("202555", json.dumps(data))
-        household.configure_members({"members": [self.members[1]]})
+        household.configure_members({"members": [self.members[1]], "revision": household.setup_data()["revision"]})
         form = {"id": data["reviews"][0]["id"], "date": "2026-12-26", "title": "Vet", "time": "15:00"}
         with self.assertRaisesRegex(ValueError, "after the start"):
             household.resolve({**form, "endTime": "14:00"})

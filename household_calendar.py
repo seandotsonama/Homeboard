@@ -161,6 +161,15 @@ def configure_sms(body):
     wake.set()
 
 
+def member_settings(*, local):
+    with lock:
+        members = []
+        for number, member in settings.get("members", {}).items():
+            contact = {"number": number} if local else {"last4": number[-4:]}
+            members.append({"name": member["name"], "color": member["color"], **contact})
+        return {"members": members, "revision": settings.get("member_revision", 0)}
+
+
 def configure_members(body):
     rows = body.get("members")
     if not isinstance(rows, list):
@@ -168,11 +177,19 @@ def configure_members(body):
     members = {}
     now = int(time.time())
     with lock:
+        revision = settings.get("member_revision", 0)
+        if body.get("revision") != revision:
+            raise ValueError("Another screen changed the users. Reopen User management to see the latest list.")
         previous = settings.get("members", {})
+        numbers = list(previous)
         for row in rows:
             if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ("name", "number", "color")):
                 raise ValueError("Enter a name, mobile number and color for each person.")
-            number = phone(row["number"])
+            index = row.get("index")
+            if not row["number"] and type(index) is int and 0 <= index < len(numbers):
+                number = numbers[index]
+            else:
+                number = phone(row["number"])
             name = row["name"].strip()
             if not 1 <= len(name) <= 40 or sum(c.isdigit() for c in name) >= 7:
                 raise ValueError("Use a display name of up to 40 characters without a phone number.")
@@ -183,7 +200,7 @@ def configure_members(body):
             if row["color"] not in event_colors:
                 raise ValueError("Choose a calendar color for each person.")
             members[number] = {"name": name, "color": row["color"], "since": previous.get(number, {}).get("since", now)}
-        save(members=members)
+        save(members=members, member_revision=revision + 1)
     wake.set()
 
 
@@ -725,5 +742,4 @@ def setup_data():
     config = settings.get("twilio", {})
     return {"connected": "google" in settings, "account": config.get("account", ""),
             "key": config.get("key", ""), "number": config.get("number", ""),
-            "members": [{"number": number, "name": m["name"], "color": m["color"]}
-                        for number, m in settings.get("members", {}).items()], "error": sync_error}
+            **member_settings(local=True), "error": sync_error}
