@@ -344,7 +344,9 @@ class Handler(SimpleHTTPRequestHandler):
                 settings_lock.release()
             if opened:
                 return self.reply({"opened": True})
-            return self.reply({"error": "Could not open settings on the Skylight."}, 503)
+            if self.path == "/api/android-settings":
+                return self.reply({"error": "Could not open Android settings."}, 503)
+            return self.reply({"error": "Could not open Fully Kiosk settings."}, 503)
         if event or setup:
             try:
                 if self.path == "/api/calendar/google":
