@@ -1704,9 +1704,10 @@ function renderSettings(){
         <input type="range" class="track" aria-label="Volume" min="0" value="0" disabled><output>…</output></label>`:""}
       <button data-act="fullscreen">${icon("full")}Full screen<span class="switch"></span></button>
       ${onFrame?`
-        <button data-act="browserSettings">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>
-        <button data-act="androidSettings">${icon("gear")}<span>Android settings</span>${icon("next")}</button>`:""}
+        <button data-act="browserSettings" aria-describedby="frame-back">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>
+        <button data-act="androidSettings" aria-describedby="frame-back">${icon("gear")}<span>Android settings</span>${icon("next")}</button>`:""}
     </section>
+    ${onFrame?`<p id="frame-back">${icon("home")}<span><strong>Swipe left from the right edge</strong> once per page to return to the dashboard.<br>If Fully asks for permissions, tap <strong>Cancel</strong> to leave them unchanged.</span></p>`:""}
     ${screenOnly&&(window.fully||typeof FullyKiosk!=="undefined")?`<section id="sleep" aria-label="Sleep Mode">
       <button id="sleep-mode">${icon("alarm")}Sleep Mode<span class="switch"></span></button>
       <label>${icon("moon")}Screen off<input id="screen-off" type="time" required></label>
@@ -2026,7 +2027,8 @@ document.addEventListener("click",async e=>{
       b.id=route+"-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
       label.textContent=android?"Opening Android settings…":"Opening browser settings…";
       try{
-        await request(route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id})});
+        const result=await request(route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id})});
+        if(result.opened&&b.isConnected)openPage("home");
       }catch{
         if(b.isConnected)notify(android?"Can’t open Android settings. Check the frame’s connection to the Mac and any kiosk restrictions.":
           "Swipe right from the left edge, then tap Settings in Fully Kiosk.");
