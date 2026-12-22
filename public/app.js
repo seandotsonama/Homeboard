@@ -14,10 +14,11 @@ const widgets = {
   calendar:["Calendar","calendar","Browse the days of each month"]
 };
 const pages={
-  home:["Home","home"],calendar:widgets.calendar,weather:["Weather","weather"],radar:widgets.radar,
+  home:["Home","home"],calendar:widgets.calendar,music:["Music","music"],weather:["Weather","weather"],radar:widgets.radar,
   cameras:["Cameras","camera"],notes:widgets.notes,timer:widgets.timer,news:["News","news"],settings:["Settings","gear"]
 };
 const paths = {
+  music:'<path d="M9 18V5l12-3v13M9 9l12-3"/><ellipse cx="5.5" cy="18.5" rx="3.5" ry="2.5"/><ellipse cx="17.5" cy="15.5" rx="3.5" ry="2.5"/>',
   menu:'<path d="M3 5.5h18M3 12h18M3 18.5h18"/>',
   home:'<path d="m2.5 10.5 8.2-7.1a2 2 0 0 1 2.6 0l8.2 7.1M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9"/>',
   gear:'<path d="M10 2h4l.6 2.7 2 .9 2.4-1.3 2.7 3-1.5 2.3.6 2 2.2 1-.9 3.9-2.7.1-1.4 1.7.4 2.5-3.6 1.7-1.7-2h-2.2l-1.7 2-3.6-1.7.4-2.5-1.4-1.7-2.7-.1L1 12.6l2.2-1 .6-2-1.5-2.3 2.7-3 2.4 1.3 2-.9Z"/><circle cx="12" cy="12" r="3.5"/>',
@@ -1008,6 +1009,16 @@ function renderBoard(){
   $('#normal [data-act="edit"]').hidden=!!view;
   document.title=view?pages[view][0]+" · Homeboard":"Homeboard";
   board.setAttribute("aria-label",view?pages[view][0]:"Home dashboard");
+  if(view==="music"){
+    if(!$("#music")){
+      board.innerHTML='<section id="music" aria-label="Sonos music player"></section>';
+      const player=$("#music");
+      import("./music.js").then(module=>{if(player.isConnected)module.mount(player)})
+        .catch(()=>player.textContent="Music could not load. Refresh the page to try again.");
+    }
+    board.setAttribute("aria-busy","false");
+    return;
+  }
   if(view==="settings")return renderSettings();
   const rows=view?[[[view,12]]]:(draft||state.layout).rows;
   picked=null;
@@ -1171,6 +1182,21 @@ document.addEventListener("keydown",e=>{
     if(JSON.stringify(before)!==JSON.stringify(draft))remember(before);
   }
 });
+function openPage(page){
+  panel.close();
+  if(page===(board.dataset.view||"home"))return;
+  stopRadar();
+  if(page==="music"||location.hash==="#music")history.replaceState(null,"",location.pathname+(page==="music"?"#music":""));
+  if(page==="home")delete board.dataset.view;else board.dataset.view=page;
+  renderBoard();refresh();loadBlink();
+  window.scrollTo(0,0);
+  $('[data-act="menu"]').focus({preventScroll:true});
+}
+window.addEventListener("hashchange",()=>{
+  if(!state||draft||!["/","/display"].includes(location.pathname))return;
+  if(location.hash==="#music")openPage("music");
+  else if(board.dataset.view==="music")openPage("home");
+});
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");
   if(!b||b.disabled||ignoreClick||!state)return;
@@ -1185,16 +1211,7 @@ document.addEventListener("click",async e=>{
     if(d.act==="resumeTimer")timers[index]={duration:timer.duration,end:Date.now()+timer.remaining};
     return updateTimers();
   }
-  if(d.page){
-    panel.close();
-    if(d.page===(board.dataset.view||"home"))return;
-    stopRadar();
-    if(d.page==="home")delete board.dataset.view;else board.dataset.view=d.page;
-    renderBoard();refresh();loadBlink();
-    window.scrollTo(0,0);
-    $('[data-act="menu"]').focus({preventScroll:true});
-    return;
-  }
+  if(d.page)return openPage(d.page);
   if(d.pick){
     if(picked&&picked!==d.pick)move(picked,d.pick);
     else {picked=picked?null:d.pick;controls()}
@@ -1263,6 +1280,7 @@ async function sync(){
     if(!initial&&latest.topic!==state.topic)stories=[];
     if(!initial&&JSON.stringify(latest.place)!==JSON.stringify(state.place)){weather=null;zoom=8}
     state=latest;
+    if(initial&&location.hash==="#music"&&["/","/display"].includes(location.pathname))board.dataset.view="music";
     if(initial&&location.pathname==="/editor")startEdit();else {renderBoard();refresh()}
   }catch(error){
     if(!state)board.innerHTML='<div class="empty">Waiting for Homeboard…</div>';

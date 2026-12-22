@@ -3,7 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 RUN pip install --no-cache-dir --only-binary=:all: blinkpy==0.26.0
 WORKDIR /app
 RUN mkdir /data && chown 1000:1000 /data
-COPY server.py blink_cameras.py ./
+COPY server.py blink_cameras.py sonos.py ./
 COPY public public
 USER 1000:1000
 EXPOSE 8787 8788
