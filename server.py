@@ -84,8 +84,15 @@ def valid_changes(changes):
         if not isinstance(notes, list) or len(notes) > 100:
             return False
         for note in notes:
+            member = note.get("member")
+            if member is not None and (not isinstance(member, dict) or set(member) != {"name", "color"}
+                                       or not isinstance(member["name"], str) or not 1 <= len(member["name"]) <= 40
+                                       or member["color"] not in household_calendar.event_colors):
+                return False
+            if "id" in note and not re.fullmatch(r"[0-9a-f]{64}", note["id"]):
+                return False
             if not (isinstance(note["title"], str) and 1 <= len(note["title"].strip()) <= 65 and
-                    isinstance(note["text"], str) and len(note["text"]) <= 1000 and
+                    isinstance(note["text"], str) and len(note["text"]) <= 1600 and
                     note["color"] in ("yellow", "mint", "blue", "rose", "lilac") and isinstance(note["pinned"], bool)):
                 return False
     if "layout" in changes:
@@ -104,6 +111,47 @@ def valid_changes(changes):
                     return False
                 seen.add(key)
     return True
+
+
+def save_changes(changes, revision):
+    global state
+    versions = state.get("versions", {key: state["revision"] for key in initial if state[key] != initial[key]})
+    if not isinstance(revision, int) or not 0 <= revision <= state["revision"]:
+        raise ValueError()
+    if any(versions.get(key, 0) > revision and changes[key] != state[key] for key in changes):
+        return None
+    number = state["revision"] + 1
+    updated = {**state, **changes, "revision": number,
+               "versions": {**versions, **dict.fromkeys(changes, number)}}
+    temp = file.with_suffix(".tmp")
+    temp.write_text(json.dumps(updated, allow_nan=False))
+    temp.replace(file)
+    state = updated
+    return updated
+
+
+def add_text_notes(pending):
+    sticky_colors = {"1": "lilac", "2": "mint", "3": "lilac", "4": "rose", "5": "yellow", "6": "yellow",
+                     "7": "blue", "8": "blue", "9": "blue", "10": "mint", "11": "rose"}
+    with state_lock:
+        notes = state["notes"]
+        existing = {note.get("id") for note in notes}
+        remaining = {key: item for key, item in pending.items() if key not in existing}
+        incoming = []
+        for key in list(remaining)[:100 - len(notes)]:
+            item = remaining.pop(key)
+            content = item["content"]
+            first = content.splitlines()[0]
+            cut = len(first) if len(first) <= 65 else first.rfind(" ", 0, 66)
+            if cut < 1:
+                cut = 65
+            member = item["member"]
+            incoming.append({"id": key, "title": content[:cut], "text": content[cut:].lstrip(),
+                             "member": member, "pinned": False, "color": sticky_colors[member["color"]] if member else "yellow"})
+        if incoming:
+            combined = sorted(incoming + notes, key=lambda n: not n["pinned"])
+            save_changes({"notes": combined}, state["revision"])
+        return remaining
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -257,7 +305,6 @@ class Handler(SimpleHTTPRequestHandler):
         blink_cameras.dispatch(self, self.path, body)
 
     def do_PUT(self):
-        global state
         if not self.valid_host() or self.path != "/api/state" or self.headers.get("Origin") != "http://" + self.headers["Host"]:
             return self.send_error(403)
         try:
@@ -271,27 +318,17 @@ class Handler(SimpleHTTPRequestHandler):
             if "layout" in changes:
                 changes["layout"]["version"] = 2
             with state_lock:
-                revision = payload["revision"]
-                versions = state.get("versions", {key: state["revision"] for key in initial if state[key] != initial[key]})
-                if not isinstance(revision, int) or not 0 <= revision <= state["revision"]:
-                    raise ValueError()
-                if any(versions.get(key, 0) > revision and changes[key] != state[key] for key in changes):
-                    return self.reply({"error": "Another screen edited this item. Reload to see its latest version."}, 409)
-                number = state["revision"] + 1
-                updated = {**state, **changes, "revision": number,
-                           "versions": {**versions, **dict.fromkeys(changes, number)}}
-                temp = file.with_suffix(".tmp")
-                temp.write_text(json.dumps(updated, allow_nan=False))
-                temp.replace(file)
-                state = updated
-                self.reply(updated)
+                updated = save_changes(changes, payload["revision"])
+            if updated is None:
+                return self.reply({"error": "Another screen edited this item. Reload to see its latest version."}, 409)
+            self.reply(updated)
         except (TypeError, AttributeError, ValueError, KeyError):
             self.reply({"error": "Check the entry and try saving again."}, 400)
         except OSError:
             self.reply({"error": "Could not save to the Docker volume."}, 500)
 
 
-household_calendar.start()
+household_calendar.start(add_text_notes)
 setup_server = ThreadingHTTPServer(("0.0.0.0", 8788), Handler)
 threading.Thread(target=setup_server.serve_forever, daemon=True).start()
 ThreadingHTTPServer(("0.0.0.0", 8787), Handler).serve_forever()

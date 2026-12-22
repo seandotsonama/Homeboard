@@ -348,7 +348,9 @@ def receive_messages():
     cursor = None
     since = max(config["since"], settings.get("last_batch", 0) - 86400)
     seen = {k: v for k, v in settings.get("seen", {}).items() if v >= since}
+    previous = len(seen)
     batch = {}
+    notes = {}
     started = int(time.time())
     while True:
         page = inbox(config, cursor)
@@ -372,17 +374,25 @@ def receive_messages():
             if key in seen:
                 continue
             seen[key] = timestamp
+            author = {"name": member["name"], "color": member["color"]} if member["name"] else None
+            command = re.search(r"\b(?:add\s+)?note\b\s*[:–—-]?\s*", text, re.I)
+            if command:
+                content = text[command.end():].strip()
+                if content:
+                    notes[key] = {"content": content, "member": author}
+                continue
             day = received.astimezone(zone).date()
             item = parse_note(text, day) or {"review": text, "received": day.isoformat()}
-            if member["name"]:
-                item["member"] = {"name": member["name"], "color": member["color"]}
+            if author:
+                item["member"] = author
             batch[key] = item
         if not cursor:
             break
-    if batch:
+    if len(seen) > previous:
         with lock:
             if config is settings["twilio"] and members is settings["members"]:
-                save(queue={**settings.get("queue", {}), **batch}, seen=seen, last_batch=started)
+                save(queue={**settings.get("queue", {}), **batch}, seen=seen, last_batch=started,
+                     pending_notes={**settings.get("pending_notes", {}), **notes})
 
 
 def event_payload(item):
@@ -532,7 +542,7 @@ def post_events():
             save(queue=queue)
 
 
-def poll():
+def poll(add_notes):
     global sync_error
     while True:
         wake.clear()
@@ -542,6 +552,17 @@ def poll():
                 receive_messages()
             except (OSError, HTTPException, KeyError, ValueError, TypeError, OverflowError):
                 problem = "Unable to check Twilio. Check the connection in Calendar settings."
+        pending = settings.get("pending_notes")
+        if pending:
+            try:
+                remaining = add_notes(pending)
+                if remaining != pending:
+                    with lock:
+                        save(pending_notes=remaining)
+                if remaining:
+                    problem = "Notes is full. Delete a note to make room for new texts."
+            except OSError:
+                problem = "Could not save notes. Homeboard will retry."
         if "google" in settings:
             try:
                 post_events()
@@ -551,7 +572,7 @@ def poll():
         wake.wait(30)
 
 
-def start():
+def start(add_notes):
     if store.exists():
         settings.update(json.loads(store.read_text()))
         config = settings.get("twilio", {})
@@ -560,7 +581,7 @@ def start():
             config["since"] = min(senders.values())
             settings["members"] = {number: {"name": "", "color": "", "since": since}
                                    for number, since in senders.items()}
-    threading.Thread(target=poll, daemon=True).start()
+    threading.Thread(target=poll, args=(add_notes,), daemon=True).start()
 
 
 def resolve(body):

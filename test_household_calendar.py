@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
@@ -100,6 +100,29 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(events[2]["endTime"], "16:30")
         self.assertEqual(events[-1]["title"], "Recycling")
         self.assertEqual(events[-1]["member"], {"name": "Sam", "color": "9"})
+
+    def test_note_commands_bypass_calendar_and_keep_the_sender(self):
+        self.sms("+12025550101", "NOTE: Buy milk tomorrow")
+        self.sms("+12025550102", "Please add Note — pick up the note at 4")
+        self.sms("+12025550101", "Add note:  ")
+        self.sms("+12025550103", "Note from an unknown sender")
+        self.sms("+12025550101", "Notebook pickup Friday")
+        self.messages.append(self.messages[0])
+        add_notes = Mock(return_value={})
+        with patch.object(household.wake, "wait", side_effect=StopIteration), self.assertRaises(StopIteration):
+            household.poll(add_notes)
+        add_notes.assert_called_once()
+        self.assertEqual(list(add_notes.call_args.args[0].values()), [
+            {"content": "Buy milk tomorrow", "member": {"name": "Sam", "color": "9"}},
+            {"content": "pick up the note at 4", "member": {"name": "Alex", "color": "6"}}])
+        data = household.calendar_data("2026-12")
+        self.assertEqual([e["title"] for e in data["events"]], ["Notebook pickup"])
+        self.assertFalse(data["waiting"] or data["reviews"])
+        household.settings.clear()
+        with patch.object(household.threading.Thread, "start"):
+            household.start(self.fail)
+        household.receive_messages()
+        self.assertFalse(household.settings["pending_notes"])
 
     def test_text_ranges_and_context(self):
         examples = [
@@ -261,7 +284,7 @@ class CalendarTest(unittest.TestCase):
                 household.post_events()
         household.settings.clear()
         with patch.object(household.threading.Thread, "start"):
-            household.start()
+            household.start(self.fail)
         household.receive_messages()
         household.post_events()
         self.assertEqual(len(self.events), 1)

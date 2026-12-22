@@ -461,25 +461,26 @@ document.addEventListener("input",e=>{
 function renderNotes(){
   const count=state.notes.length;
   const list=state.notes.map((note,i)=>`<button class="note" data-color="${note.color}" data-note="${i}">
-    ${note.pinned?icon("pin"):""}<b>${safe(note.title)}</b>${note.text?`<span>${safe(note.text)}</span>`:""}</button>`).join("");
+    ${note.pinned?icon("pin"):""}${memberTag(note.member)}<b>${safe(note.title)}</b>${note.text?`<span>${safe(note.text)}</span>`:""}</button>`).join("");
   updateWidget("notes",titleBar("notes",btn("addNote","plus","New note","square colored admin"))+
     (count?`<div class="notes scroll">${list}</div>`:`<div class="empty">${icon("note")}No notes yet<button class="text-btn admin" data-act="addNote">Add a note</button></div>`));
 }
 function noteEditor(i){
   const old=state.notes[i];
   const note=old||{title:"",text:"",color:colors[state.notes.length%5],pinned:false};
+  const assignment=note.member?`<p class="note-owner">Assigned to ${memberTag(note.member)}</p>`:"";
   if(screenOnly){
-    modal(note.title,`<p class="reader">${safe(note.text)}</p>`); return;
+    modal(note.title,`${assignment}<p class="reader">${safe(note.text)}</p>`); return;
   }
-  modal(old?"Edit note":"New note",`<form id="note-form">
+  modal(old?"Edit note":"New note",`<form id="note-form">${assignment}
     <label class="field">Title<input required maxlength="65" autofocus name="title" placeholder="Note title" value="${safe(note.title)}"></label>
-    <label class="field">Details<textarea name="text" rows="4" maxlength="1000" placeholder="What do you want to remember?">${safe(note.text)}</textarea></label>
+    <label class="field">Details<textarea name="text" rows="4" maxlength="1600" placeholder="What do you want to remember?">${safe(note.text)}</textarea></label>
     <div class="label-row note-options"><div class="swatches">${colors.map(c=>`<label data-color="${c}" title="${c}"><input type="radio" name="color" aria-label="${c}" value="${c}" ${c===note.color?"checked":""}>${icon("check")}</label>`).join("")}</div>
     <label class="pin-choice"><input type="checkbox" name="pin" ${note.pinned?"checked":""}>Pin to top</label></div>
     <div class="form-actions">${old?btn("delete","trash","Delete note","square delete"):""}<button type="button" class="quiet" data-act="close">Cancel</button><button class="primary">Save note</button></div>
     </form>`);
   if(old)$('[data-act="delete"]').onclick=()=>{
-    modal("Delete note?",`<p class="reader">${safe(note.title)}</p><div class="form-actions"><button id="keep" class="quiet">Keep note</button><button class="danger" id="remove">Delete note</button></div>`);
+    modal("Delete note?",`${assignment}<p class="reader">${safe(note.title)}</p><div class="form-actions"><button id="keep" class="quiet">Keep note</button><button class="danger" id="remove">Delete note</button></div>`);
     $("#keep").onclick=()=>noteEditor(i);
     $("#remove").onclick=async()=>{
       if(await save({notes:state.notes.filter((_,n)=>n!==i)})){
@@ -490,7 +491,7 @@ function noteEditor(i){
   $("#note-form").onsubmit=async e=>{
     e.preventDefault();
     const data=new FormData(e.target);
-    const value={title:data.get("title").trim(),text:data.get("text").trim(),color:data.get("color"),pinned:data.has("pin")};
+    const value={...old,title:data.get("title").trim(),text:data.get("text").trim(),color:data.get("color"),pinned:data.has("pin")};
     if(!value.title){$('[name=title]').focus();return}
     const notes=state.notes.slice();
     if(old)notes[i]=value;else notes.unshift(value);
