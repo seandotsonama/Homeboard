@@ -18,7 +18,7 @@ Object.assign(paths,{
   muted:'<path d="M3 9h4l5-5v16l-5-5H3Zm13 0 6 6m0-6-6 6"/>',
   skip:'<path d="M5 5v14l11-7Z" fill="currentColor"/><path d="M19 5v14" stroke-width="3"/>',
   stop:'<rect x="5" y="5" width="14" height="14" fill="currentColor" rx="1"/>',
-  favorite:'<path d="M12 20 4 12a5.5 5.5 0 0 1 8-7 5.5 5.5 0 0 1 8 7Z"/>',
+  youtube:'<rect x="1" y="4" width="22" height="16" rx="4" fill="#f03" stroke="none"/><path d="M10 8v8l6-4Z" fill="white" stroke="none"/>',
   radio:'<circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M8 8a6 6 0 0 0 0 8m8 0a6 6 0 0 0 0-8M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14"/>',
   spotify:'<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path d="M5 9q7-2.6 14 1M6 12.5q6-2.1 12 1M7 16q5-1.5 10 .7" stroke="var(--panel)" stroke-width="1.8"/>',
   outgoing:'<path d="M6 18 18 6M7 6h11v11"/>'
@@ -68,10 +68,10 @@ export function mount(host){
       <button data-refresh hidden>Refresh</button>
     </div>
     <div class="sources" role="group" aria-label="Music source">
-      <button data-source="queue">${icon("queue")}Queue</button>
       <button data-source="spotify">${icon("spotify")}Spotify</button>
-      <button data-source="library">${icon("favorite")}Sonos</button>
+      <button data-source="queue">${icon("queue")}Queue</button>
       <button data-source="radio">${icon("radio")}Radio</button>
+      <button data-source="youtube" disabled title="YouTube Radio isn’t connected yet">${icon("youtube")}YouTube Radio</button>
     </div>
     <div class="music-search">${icon("search")}<input type="search" aria-label="Search music" maxlength="500" autocomplete="off" enterkeyhint="search"></div>
     <div class="result-heading"><h2></h2><button></button></div>
@@ -172,11 +172,10 @@ export function mount(host){
       rooms=data.rooms;
       const current=selected?lead():rooms.find(r=>r.online&&r.playing&&r.source!=="TV")||
         rooms.find(r=>r.online&&r.queueTrack)||rooms.find(r=>r.online)||rooms[0];
-      const first=!selected, changed=current&&current.group!==selected;
+      const changed=current&&current.group!==selected;
       selected=current?.group||selected;
       lastRead=Date.now();
       draw();
-      if(first&&tab==="spotify"&&!query.value&&lead()?.queueTrack)tab="queue";
       if(tab==="queue"&&(changed||prior?.online!==lead()?.online||prior?.members.length!==lead()?.members.length||
          (queue&&(queue.room!==selected||prior?.queueSize!==lead()?.queueSize||prior?.title!==lead()?.title)))){
         queue=null;
@@ -319,13 +318,13 @@ export function mount(host){
     };
   }
 
-  let radio, library;
+  let radio;
   async function browse(){
     if(!host.isConnected)return;
     const ticket=++searchVersion, text=query.value.trim(), term=text.toLowerCase();
     const link=/^(https:\/\/open\.spotify\.com\/|spotify:)/i.test(text);
     query.placeholder=tab==="spotify"?(connections.spotify?"Search Spotify or paste a link":"Search picks or paste a Spotify link"):
-      tab==="queue"?"Search this queue":tab==="library"?"Search favorites and saved music":"Search stations or genres";
+      tab==="queue"?"Search this queue":"Search stations or genres";
     const showing=tab==="playlists";
     views.hidden=tab!=="spotify"&&!showing;
     query.parentElement.hidden=heading.parentElement.hidden=showing;
@@ -333,8 +332,8 @@ export function mount(host){
     $$("[data-mode]",views).forEach(b=>b.setAttribute("aria-pressed",tab===b.dataset.mode));
     $$("[data-pin],[data-refresh]",views).forEach(b=>b.hidden=!showing);
     heading.textContent=tab==="spotify"?(text?"Search results":"Quick picks"):
-      tab==="queue"?(lead()?.members.length>1?"Group":lead()?.name||"Sonos")+" queue":tab==="library"?"Sonos favorites & library":"SomaFM stations";
-    more.textContent=tab==="spotify"?(connections.spotify?"":"Set up search"):tab==="library"||tab==="queue"?"Refresh":"";
+      tab==="queue"?(lead()?.members.length>1?"Group":lead()?.name||"Sonos")+" queue":"SomaFM stations";
+    more.textContent=tab==="spotify"?(connections.spotify?"":"Set up search"):tab==="queue"?"Refresh":"";
     list.innerHTML='<p class="music-empty">Loading music…</p>';
     try{
       if(showing)return await loadPlaylists(ticket);
@@ -348,15 +347,13 @@ export function mount(host){
         }
         items=queue.items;
         if(items.length)heading.textContent+=" · "+(items.length===queue.total?queue.total:items.length+" of "+queue.total);
-        if(!items.length)return renderResults([],"This queue is empty. Choose a track from Spotify or Sonos to get started.");
+        if(!items.length)return renderResults([],"This queue is empty. Choose a track from Spotify to get started.");
       }
       if(tab==="radio")items=radio??=await request("music/radio");
-      if(tab==="library")items=library??=await request("music/library");
       if(tab==="spotify")items=text&&(connections.spotify||link)?await request("music/search?q="+encodeURIComponent(text)):picks;
       if(ticket!==searchVersion)return;
       const filter=items===picks||tab!=="spotify";
-      renderResults(filter?items.filter(r=>(r.title+" "+r.artist).toLowerCase().includes(term)):items,
-        tab==="library"&&!items.length?"Save a playable station, playlist or song in the Sonos app, then tap Refresh.":"");
+      renderResults(filter?items.filter(r=>(r.title+" "+r.artist).toLowerCase().includes(term)):items);
       if(tab==="spotify"&&text&&!link&&!connections.spotify){
         list.insertAdjacentHTML("beforeend",`<a class="open-search" href="https://open.spotify.com/search/${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer">Search on Spotify ${icon("outgoing")}</a>`);
       }
@@ -432,7 +429,6 @@ export function mount(host){
   find(".music-account").onclick=find(".music-settings").onclick=()=>setup();
   more.onclick=()=>{
     if(tab==="spotify")return setup("spotify");
-    if(tab==="library")library=null;
     if(tab==="queue")queue=null;
     browse();
   };
@@ -457,7 +453,6 @@ export function mount(host){
     if(d.command)send(d.command,d.command==="start"?ready.id:undefined);
     if(d.source||d.mode){
       tab=d.source||d.mode;query.value="";
-      if(tab==="library")library=null;
       if(tab==="queue")queue=null;
       clearTimeout(timer);browse();
     }
