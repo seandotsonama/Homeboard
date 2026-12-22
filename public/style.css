@@ -299,10 +299,10 @@ dialog[open]{animation:appear .14s ease-out}
 dialog.drawer{margin:0;width:clamp(320px,27vw,460px);max-width:90vw;height:100dvh;max-height:100dvh;border-radius:0 var(--radius) var(--radius) 0;padding:var(--pad);font-size:clamp(18px,1.28vw,25px)}
 .drawer[open]{display:flex;flex-direction:column;animation:slide-in .18s ease-out}
 @keyframes slide-in{from{transform:translateX(-100%)}to{transform:none}}
-.drawer .modal-head{padding:0 .45em 1em;border-bottom:1px solid var(--line);margin-bottom:1em}
+.drawer .modal-head{padding:0 .45em .6em;border-bottom:1px solid var(--line);margin-bottom:.6em}
 .drawer .modal-head button{width:44px;height:44px}
-.drawer nav{display:flex;flex:1;flex-direction:column;gap:.35em}
-.drawer nav button{height:clamp(54px,7.9dvh,84px);justify-content:flex-start;gap:1em;padding:0 1em;border-radius:15px}
+.drawer nav{display:flex;flex:1;flex-direction:column;gap:.25em}
+.drawer nav button{flex:1;min-height:44px;max-height:84px;justify-content:flex-start;gap:1em;padding:0 1em;border-radius:15px}
 .drawer [data-page=settings]{margin-top:auto}
 .drawer nav svg{color:var(--muted);width:1.35em;height:1.35em}
 .drawer nav button:not([aria-current]):hover{background:var(--soft)}
