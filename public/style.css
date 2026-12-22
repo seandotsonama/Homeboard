@@ -254,6 +254,8 @@ body:has(dialog[open]){overflow:hidden}
 #timer [data-act=timer]::after{content:"";position:absolute;inset:0;z-index:1;border-radius:var(--radius)}
 #timer [data-act=timer]:focus-visible::after{box-shadow:inset 0 0 0 3px var(--accent)}
 #timer [data-act=timer]:active{transform:none}
+#timer .timer-presets{z-index:2;margin:0 min(4cqw,var(--pad)) min(4cqh,var(--pad));gap:min(1.5cqw,7px)}
+#timer .timer-presets button{font-size:clamp(12px,4cqw,15px)}
 .timer-list{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .timer-manager{height:clamp(220px,45dvh,320px);container-type:size;display:flex}
 .timer-list.paired{grid-template-columns:repeat(2,minmax(0,1fr));gap:4cqw;padding:0 min(4cqw,var(--pad)) min(5cqh,var(--pad))}
@@ -297,6 +299,16 @@ body:has(dialog[open]){overflow:hidden}
   .timer-face{padding:0 10px 12px;gap:4px}
   .timer-dial span{font-size:clamp(10px,7.6cqmin,22px)}
 }
+@container (max-height:275px){
+  .timer-face{padding-bottom:3cqh}
+  .timer-empty{flex-direction:row;padding:0;gap:3cqw}
+}
+@container (max-height:330px){
+  .timer-list:not(.paired) .alarm-time{display:grid;gap:4px 3cqw;padding:0}
+  .timer-list:not(.paired) .alarm-time b{font-size:min(9cqw,18cqh)}
+  .alarm-time .secondary{grid-area:1/2/3;margin:0}
+}
+@container (max-height:115px){.timer-list:not(.paired) .timer-dial span{font-size:clamp(9px,10cqh,11px)}}
 .timer-setup{width:min(510px,95vw);padding:clamp(16px,2vw,28px)}
 .timer-setup .modal-head{margin-bottom:16px}
 .timer-modes,.timer-period{display:grid;background:var(--soft);padding:4px;gap:4px;border-radius:15px}
@@ -314,7 +326,7 @@ body:has(dialog[open]){overflow:hidden}
 .timer-period{grid-column:5;margin:0 5%}
 .timer-presets{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
 .timer-presets button,.alarm-preview{background:var(--soft);height:46px;border-radius:12px;font-size:15px;font-weight:550;white-space:nowrap}
-.timer-presets [aria-pressed=true]{background:var(--tint);box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent)}
+.timer-presets [aria-pressed=true],.timer-presets [aria-current=true]{background:var(--tint);box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent)}
 .alarm-preview,.timer-sound{display:flex;align-items:center;justify-content:center;gap:9px}
 .alarm-preview svg{color:var(--accent)}
 .timer-sound{margin:9px 0;justify-content:space-between}

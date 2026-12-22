@@ -640,6 +640,12 @@ function syncSound(){
 enableSound.onclick=()=>{
   try{prepareSound();syncSound()}catch{notify("Sound is unavailable on this screen")}
 };
+function addTimer({duration,end}){
+  const index=timers.indexOf(null);
+  if(index===-1)return;
+  timers[index]=duration?{duration,end:Date.now()+duration}:{end};
+  updateTimers();
+}
 function updateTimers(){
   if(timers.some(Boolean))sessionStorage.setItem("homeboard-timer",JSON.stringify(timers));
   else sessionStorage.removeItem("homeboard-timer");
@@ -688,6 +694,10 @@ timerAlert.onclose=()=>{
   timers[timers.indexOf(nextTimer)]=null;
   updateTimers();
 };
+function timerPresets(duration){
+  return `<div class="timer-presets">${[1,5,10,15,30].map(m=>
+    `<button type="button" data-minutes="${m}"${duration===m*60000?' aria-current="true"':""}>${m} min</button>`).join("")}</div>`;
+}
 function renderTimer(){
   const manager=$(".timer-manager",panel);
   if(!$("#timer")&&!manager)return;
@@ -718,7 +728,7 @@ function renderTimer(){
     else {manager.remove();panel.close()}
   }
   const add=full?"":`<button data-act="timer" aria-label="${first?"Add":"Set"} timer or alarm" aria-haspopup="dialog" class="square colored">${icon("plus")}</button>`;
-  updateWidget("timer",`<div class="widget-head"><h2 class="widget-title">${icon(heading[1])}${heading[0]}</h2>${add}</div>${list}`);
+  updateWidget("timer",`<div class="widget-head"><h2 class="widget-title">${icon(heading[1])}${heading[0]}</h2>${add}</div>${list}${full?"":timerPresets(first?.duration)}`);
 }
 
 function timerPopup(){
@@ -736,7 +746,7 @@ function timerPopup(){
     </div><form id="timer-form">
     <div id="countdown-fields">
       <div class="timer-units">${unit("Hours",0,99)}<b>:</b>${unit("Minutes",15,59)}<b>:</b>${unit("Seconds",0,59)}</div>
-      <div class="timer-presets">${[1,5,10,15,30].map(m=>`<button type="button" data-minutes="${m}">${m} min</button>`).join("")}</div>
+      ${timerPresets()}
     </div>
     <div id="alarm-fields">
       <div class="timer-units">${unit("Hours",7,12,1)}<b>:</b>${unit("Minutes",30,59)}
@@ -818,10 +828,7 @@ function timerPopup(){
   form.onsubmit=e=>{
     e.preventDefault();
     if(submit.disabled)return;
-    const ms=length();
-    const index=timers.indexOf(null);
-    timers[index]=alarm?{end:alarmTime().getTime()}:{duration:ms,end:Date.now()+ms};
-    updateTimers();
+    addTimer(alarm?{end:alarmTime().getTime()}:{duration:length()});
     panel.close();
   };
   selectMode(alarm);
@@ -1087,6 +1094,7 @@ document.addEventListener("click",async e=>{
   if(!b||b.disabled||ignoreClick||!state)return;
   const d=b.dataset;
   if(d.page==="timer"||d.act==="timer")return timerPopup();
+  if(d.minutes&&b.closest("#timer"))return addTimer({duration:Number(d.minutes)*60000});
   const face=b.closest("[data-timer-index]");
   if(face){
     const index=face.dataset.timerIndex,timer=timers[index];
