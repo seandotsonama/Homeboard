@@ -1563,6 +1563,33 @@ function controls(){
   $("#hint").textContent=picked?`Select another card to swap with ${widgets[picked][0]}.`:hint;
   $$(".widget").forEach(w=>w.classList.toggle("picked",w.id===picked));
 }
+function renderSettings(){
+  const onFrame=screenOnly&&(window.fully||typeof FullyKiosk!=="undefined");
+  board.innerHTML=`<div id="settings" class="scroll">
+    <h1>${icon("gear")}Settings</h1>
+    <h2>This screen</h2>
+    <section>
+      <button data-act="theme">${icon("moon")}Dark mode<span class="switch"></span></button>
+      ${onFrame?`<label id="frame-volume">${icon("speaker")}Volume
+        <input type="range" class="track" aria-label="Volume" min="0" value="0" disabled><output>…</output></label>`:""}
+      <button data-act="fullscreen">${icon("full")}Full screen<span class="switch"></span></button>
+      ${onFrame?`
+        <button data-act="browserSettings">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>
+        <button data-act="androidSettings">${icon("gear")}<span>Android settings</span>${icon("next")}</button>`:""}
+    </section>
+    ${screenOnly?"":`<h2>Shared across screens</h2>
+    <section>
+      <button data-act="edit">${icon("layout")}Home layout${icon("next")}</button>
+      <button data-act="location">${icon("location")}Weather location<small>${safe(state.place.name)}</small>${icon("next")}</button>
+      <div>${icon("news")}News topic${topicSelector()}</div>
+      ${onMac?`<a href="/calendar-setup">${icon("calendar")}Household calendar${icon("next")}</a>`:""}
+      ${onMac?`<button data-act="calendarMembers">${icon("people")}Calendar members${icon("next")}</button>`:""}
+      ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
+    </section>`}
+  </div>`;
+  if(onFrame)frameVolume();
+  appearance();
+}
 function frameVolume(){
   const row=$("#frame-volume"),slider=$("input",row),output=$("output",row);
   function showLevel(){
@@ -1590,31 +1617,6 @@ function frameVolume(){
   slider.oninput=showLevel;
   slider.onchange=()=>update(slider.valueAsNumber);
   update();
-}
-function renderSettings(){
-  const onFrame=screenOnly&&(window.fully||typeof FullyKiosk!=="undefined");
-  board.innerHTML=`<div id="settings" class="scroll">
-    <h1>${icon("gear")}Settings</h1>
-    <h2>This screen</h2>
-    <section>
-      <button data-act="theme">${icon("moon")}Dark mode<span class="switch"></span></button>
-      ${onFrame?`<label id="frame-volume">${icon("speaker")}Volume
-        <input type="range" class="track" aria-label="Volume" min="0" value="0" disabled><output>…</output></label>`:""}
-      <button data-act="fullscreen">${icon("full")}Full screen<span class="switch"></span></button>
-      ${onFrame?`<button data-act="browserSettings">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>`:""}
-    </section>
-    ${screenOnly?"":`<h2>Shared across screens</h2>
-    <section>
-      <button data-act="edit">${icon("layout")}Home layout${icon("next")}</button>
-      <button data-act="location">${icon("location")}Weather location<small>${safe(state.place.name)}</small>${icon("next")}</button>
-      <div>${icon("news")}News topic${topicSelector()}</div>
-      ${onMac?`<a href="/calendar-setup">${icon("calendar")}Household calendar${icon("next")}</a>`:""}
-      ${onMac?`<button data-act="calendarMembers">${icon("people")}Calendar members${icon("next")}</button>`:""}
-      ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
-    </section>`}
-  </div>`;
-  if(onFrame)frameVolume();
-  appearance();
 }
 function renderBoard(){
   mapWatch.disconnect();
@@ -1873,18 +1875,21 @@ document.addEventListener("click",async e=>{
     case "fullscreen":
       try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen()}
       catch{notify("Use your browser’s full-screen control")}break;
-    case "browserSettings":{
+    case "browserSettings":case "androidSettings":{
+      const android=d.act==="androidSettings",route=android?"android-settings":"browser-settings";
+      const label=$("span",b),title=label.textContent;
       b.disabled=true;
-      b.id="browser-settings-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
-      $("span",b).textContent="Opening browser settings…";
+      b.id=route+"-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
+      label.textContent=android?"Opening Android settings…":"Opening browser settings…";
       try{
-        await request("browser-settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id})});
+        await request(route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id})});
       }catch{
-        if(b.isConnected)notify("Swipe right from the left edge, then tap Settings in Fully Kiosk.");
+        if(b.isConnected)notify(android?"Can’t open Android settings. Check the frame’s connection to the Mac and any kiosk restrictions.":
+          "Swipe right from the left edge, then tap Settings in Fully Kiosk.");
       }finally{
         b.removeAttribute("id");
         b.disabled=false;
-        $("span",b).textContent="Browser settings";
+        label.textContent=title;
       }
       break;
     }

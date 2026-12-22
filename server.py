@@ -16,7 +16,7 @@ import sonos
 
 file = Path("/data/home.json")
 state_lock = threading.Lock()
-browser_lock = threading.Lock()
+settings_lock = threading.Lock()
 initial = {
     "revision": 0,
     "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4], ["upcoming", 4]]], "split": 50},
@@ -203,6 +203,13 @@ def frame_control(control_id, level):
                          "//node[@resource-id='de.ozerov.fully:id/title'][@text='Settings']")
     if settings is None:
         return None
+    if control_id.startswith("android-settings-"):
+        result = adb(transport, "exec:" + focused + "input keyevent KEYCODE_BACK && "
+                     "dumpsys activity activities | grep -F 'mLockTaskModeState=NONE' >/dev/null && "
+                     "am start -W -a android.settings.SETTINGS -p com.android.settings")
+        if b"Status: ok" in result and b"Activity: com.android.settings/" in result:
+            return {"opened": True}
+        return None
     x, y = center(settings)
     if adb(transport, f"exec:{focused}input tap {x} {y} && echo ok").strip() == b"ok":
         return {"opened": True}
@@ -315,7 +322,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        browser = self.path in ("/api/browser-settings", "/api/frame-volume")
+        browser = self.path in ("/api/browser-settings", "/api/android-settings", "/api/frame-volume")
         event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
         setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
         if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"] or
@@ -343,13 +350,17 @@ class Handler(SimpleHTTPRequestHandler):
             if "level" in body and (self.path != "/api/frame-volume" or type(level) is not int or not 0 <= level <= 15):
                 return self.reply({"error": "Choose a valid media volume."}, 400)
             try:
-                with browser_lock:
+                with settings_lock:
                     result = frame_control(control_id, level)
             except (OSError, ValueError, ElementTree.ParseError):
                 result = None
             if result:
                 return self.reply(result)
-            return self.reply({"error": "Could not access the Skylight settings."}, 503)
+            if self.path == "/api/frame-volume":
+                return self.reply({"error": "Could not confirm the Skylight volume."}, 503)
+            if self.path == "/api/android-settings":
+                return self.reply({"error": "Could not open Android settings."}, 503)
+            return self.reply({"error": "Could not open Fully Kiosk settings."}, 503)
         if event or setup:
             try:
                 if self.path == "/api/calendar/google":
