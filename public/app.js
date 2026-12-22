@@ -455,7 +455,7 @@ function toggleRadar(){
   radarTimer=setInterval(next,920);next();
 }
 document.addEventListener("input",e=>{
-  if(e.target.matches(".track")){frameIndex=Number(e.target.value);stopRadar()}
+  if(e.target.matches(".radar-range .track")){frameIndex=Number(e.target.value);stopRadar()}
 });
 
 function renderNotes(){
@@ -1563,14 +1563,45 @@ function controls(){
   $("#hint").textContent=picked?`Select another card to swap with ${widgets[picked][0]}.`:hint;
   $$(".widget").forEach(w=>w.classList.toggle("picked",w.id===picked));
 }
+function frameVolume(){
+  const row=$("#frame-volume"),slider=$("input",row),output=$("output",row);
+  function showLevel(){
+    const percent=Math.round(slider.valueAsNumber*100/Number(slider.max))+"%";
+    slider.style.setProperty("--pct",percent);
+    slider.setAttribute("aria-valuetext",percent);
+    output.textContent=percent;
+  }
+  async function update(level){
+    slider.disabled=true;
+    slider.id="frame-volume-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
+    try{
+      const actual=await request("frame-volume",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({id:slider.id,level})});
+      slider.max=actual.max;
+      slider.value=actual.level;
+      showLevel();
+      slider.disabled=false;
+    }catch{
+      slider.hidden=true;
+      output.textContent="Unavailable";
+      if(row.isConnected&&level!==undefined)notify("Couldn’t confirm the volume. Reopen Settings to check it.");
+    }finally{slider.removeAttribute("id")}
+  }
+  slider.oninput=showLevel;
+  slider.onchange=()=>update(slider.valueAsNumber);
+  update();
+}
 function renderSettings(){
+  const onFrame=screenOnly&&(window.fully||typeof FullyKiosk!=="undefined");
   board.innerHTML=`<div id="settings" class="scroll">
     <h1>${icon("gear")}Settings</h1>
     <h2>This screen</h2>
     <section>
       <button data-act="theme">${icon("moon")}Dark mode<span class="switch"></span></button>
+      ${onFrame?`<label id="frame-volume">${icon("speaker")}Volume
+        <input type="range" class="track" aria-label="Volume" min="0" value="0" disabled><output>…</output></label>`:""}
       <button data-act="fullscreen">${icon("full")}Full screen<span class="switch"></span></button>
-      ${screenOnly&&(window.fully||typeof FullyKiosk!=="undefined")?`<button data-act="browserSettings">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>`:""}
+      ${onFrame?`<button data-act="browserSettings">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>`:""}
     </section>
     ${screenOnly?"":`<h2>Shared across screens</h2>
     <section>
@@ -1582,6 +1613,7 @@ function renderSettings(){
       ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
     </section>`}
   </div>`;
+  if(onFrame)frameVolume();
   appearance();
 }
 function renderBoard(){
