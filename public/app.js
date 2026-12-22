@@ -166,10 +166,19 @@ function renderWeather(){
       <small>${chance>=20?chance+"%":""}</small>
       <strong>${Math.round(i?h.temperature_2m[pos]:c.temperature_2m)}°</strong></span>`;
   }).join("");
+  const sunTimes=[["Sunrise",d.sunrise[0]],["Sunset",d.sunset[0]]].map(([label,iso])=>{
+    if(!iso)return "";
+    const hour=Number(iso.slice(11,13));
+    return `<time datetime="${safe(iso)}"><svg role="img" aria-label="${label}" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 18a7 7 0 0 1 14 0Z" fill="currentColor" stroke="none"/>
+      <path d="M2 21h24M2.5 16l2 .3M23.5 16.3l2-.3M5.5 9.5 7 11m14 0 1.5-1.5"/>
+      <path d="${label==="Sunrise"?"M14 9V2m-3.5 3.5L14 2l3.5 3.5":"M14 2v7m-3.5-3.5L14 9l3.5-3.5"}"/>
+    </svg>${hour%12||12}:${safe(iso.slice(14,16))} ${hour>=12?"PM":"AM"}</time>`;
+  }).join("");
   const sky=c.weather_code<2?"clear":c.weather_code===2?"partly":c.weather_code<50?"cloudy":"precipitation";
   $("#weather").classList.toggle("night",!c.is_day);
   updateWidget("weather",`<div class="weather-sky" data-sky="${sky}" aria-hidden="true"></div>
-    <button class="weather-scene" data-act="forecast" aria-label="Open weather forecast for ${safe(state.place.name)}" aria-describedby="weather-temp weather-condition weather-range">
+    <button class="weather-scene" data-act="forecast" aria-label="Open weather forecast for ${safe(state.place.name)}" aria-describedby="weather-temp weather-condition weather-range weather-sun">
       <span>
         <span class="place"><span>${safe(state.place.name)}</span><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M17.7 1.3a.8.8 0 0 1 1 1L11.7 18a.9.9 0 0 1-1.7-.3l-.7-7-7-.7A.9.9 0 0 1 2 8.3Z"/></svg></span>
         <span class="temp" id="weather-temp">${Math.round(c.temperature_2m)}°</span>
@@ -177,6 +186,7 @@ function renderWeather(){
       <span>${skyIcon(c.weather_code,c.is_day)}
         <span class="condition" id="weather-condition">${describe(c.weather_code,c.is_day)}</span>
         <span class="highlow" id="weather-range">H:${Math.round(d.temperature_2m_max[0])}° &nbsp;L:${Math.round(d.temperature_2m_min[0])}°</span>
+        <span id="weather-sun">${sunTimes}</span>
       </span>
     </button><div class="hour-row" role="group" aria-label="Hourly forecast">
       ${btn("earlierHours","prev","Earlier hours","hour-nav")}
