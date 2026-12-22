@@ -1,0 +1,455 @@
+import base64
+import calendar
+import hashlib
+import json
+import re
+import secrets
+import tempfile
+import threading
+import time
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from http.client import HTTPException
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
+
+zone = ZoneInfo("America/New_York")
+store = Path("/data/calendar.json")
+lock = threading.Lock()
+wake = threading.Event()
+settings = {}
+pending_login = None
+token = None
+months = {}
+sync_error = ""
+google_api = "https://www.googleapis.com/calendar/v3/calendars"
+scope = "https://www.googleapis.com/auth/calendar.app.created"
+event_colors = {str(i) for i in range(1, 12)}
+
+
+def save(**changes):
+    updated = {**settings, **changes}
+    with tempfile.NamedTemporaryFile(dir=store.parent, mode="w", delete=False) as temp:
+        json.dump(updated, temp)
+    Path(temp.name).replace(store)
+    settings.update(changes)
+
+
+def fetch(request):
+    with urlopen(request, timeout=12) as response:
+        return json.load(response)
+
+
+def login(client, host):
+    global pending_login
+    if not (isinstance(client, dict) and isinstance(client.get("client_id"), str)
+            and client["client_id"].endswith(".apps.googleusercontent.com")
+            and isinstance(client.get("client_secret"), str) and client["client_secret"]):
+        raise ValueError("Choose the Google Desktop app credentials JSON file.")
+    verifier = secrets.token_urlsafe(48)
+    state = secrets.token_urlsafe(32)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    redirect = "http://" + host.replace("localhost", "127.0.0.1") + "/"
+    with lock:
+        pending_login = (state, time.monotonic() + 600, verifier, redirect,
+                         {k: client[k] for k in ("client_id", "client_secret")})
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
+        "client_id": client["client_id"], "redirect_uri": redirect, "response_type": "code",
+        "scope": scope, "access_type": "offline", "prompt": "consent", "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256"})
+
+
+def exchange(fields):
+    return fetch(Request("https://oauth2.googleapis.com/token", data=urlencode(fields).encode()))
+
+
+def google(bearer, path="", data=None):
+    return fetch(Request(google_api + path, data=json.dumps(data).encode() if data is not None else None,
+                         headers={"Authorization": "Bearer " + bearer, "Content-Type": "application/json"}))
+
+
+def finish_login(args):
+    global pending_login, token
+    with lock:
+        if not pending_login or args.get("state") != [pending_login[0]]:
+            return "expired"
+        _, expiry, verifier, redirect, client = pending_login
+        pending_login = None
+    if time.monotonic() > expiry or not args.get("code"):
+        return "expired"
+    try:
+        auth = exchange({**client, "code": args["code"][0], "redirect_uri": redirect,
+                         "grant_type": "authorization_code", "code_verifier": verifier})
+        client["refresh_token"] = auth["refresh_token"]
+        if "google" in settings:
+            calendar_id = settings["google"]["id"]
+            google(auth["access_token"], "/" + quote(calendar_id, safe="") + "/events?maxResults=1")
+        else:
+            calendar_id = google(auth["access_token"], data={"summary": "Household", "timeZone": zone.key})["id"]
+        with lock:
+            save(google={**client, "id": calendar_id})
+            token = None
+            months.clear()
+        wake.set()
+        return "connected"
+    except (OSError, HTTPException, ValueError, KeyError):
+        return "failed"
+
+
+def access_token():
+    global token
+    if token and time.monotonic() < token[1]:
+        return token[0]
+    client = settings["google"]
+    auth = exchange({**{k: client[k] for k in ("client_id", "client_secret", "refresh_token")},
+                     "grant_type": "refresh_token"})
+    token = (auth["access_token"], time.monotonic() + int(auth["expires_in"]) - 60)
+    return token[0]
+
+
+def events_path():
+    return "/" + quote(settings["google"]["id"], safe="") + "/events"
+
+
+def phone(value):
+    number = re.sub(r"[\s().-]", "", value)
+    if re.fullmatch(r"\d{10}", number):
+        number = "+1" + number
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", number):
+        raise ValueError("Use a 10-digit US number or a number with its +country code.")
+    return number
+
+
+def inbox(config, cursor=None):
+    path = "/2010-04-01/Accounts/" + config["account"] + "/Messages.json"
+    if cursor:
+        page = urlsplit(cursor)
+        if page.path != path or page.netloc or page.scheme:
+            raise ValueError("Unexpected Twilio page.")
+        path += "?" + page.query
+    else:
+        path += "?" + urlencode({"To": config["number"], "PageSize": 100})
+    auth = base64.b64encode((config["key"] + ":" + config["secret"]).encode()).decode()
+    return fetch(Request("https://api.twilio.com" + path, headers={"Authorization": "Basic " + auth}))
+
+
+def configure_sms(body):
+    old = settings.get("twilio", {})
+    config = {k: str(body.get(k, "")).strip() for k in ("account", "key", "secret")}
+    if not config["secret"] and config["key"] == old.get("key"):
+        config["secret"] = old["secret"]
+    if not (re.fullmatch(r"AC[0-9a-fA-F]{32}", config["account"]) and
+            re.fullmatch(r"SK[0-9a-fA-F]{32}", config["key"]) and config["secret"]):
+        raise ValueError("Enter the Twilio account SID, restricted key SID and key secret.")
+    config["number"] = phone(str(body.get("number", "")))
+    try:
+        inbox(config)
+    except (OSError, HTTPException, ValueError):
+        raise ValueError("Could not read Twilio messages. Check the account, key and Messages list permission.")
+    with lock:
+        if config["number"] in settings.get("members", {}):
+            raise ValueError("The Twilio number cannot be a family member’s number.")
+        same = all(old.get(k) == config[k] for k in ("account", "number"))
+        config["since"] = old["since"] if same else int(time.time())
+        save(twilio=config)
+    wake.set()
+
+
+def configure_members(body):
+    rows = body.get("members")
+    if not isinstance(rows, list):
+        raise ValueError("Enter the calendar members.")
+    members = {}
+    now = int(time.time())
+    with lock:
+        previous = settings.get("members", {})
+        for row in rows:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ("name", "number", "color")):
+                raise ValueError("Enter a name, mobile number and color for each person.")
+            number = phone(row["number"])
+            name = row["name"].strip()
+            if not 1 <= len(name) <= 40 or sum(c.isdigit() for c in name) >= 7:
+                raise ValueError("Use a display name of up to 40 characters without a phone number.")
+            if number in members:
+                raise ValueError("Two people have the same number. Use a different mobile number for each person.")
+            if number == settings.get("twilio", {}).get("number"):
+                raise ValueError("Use the person’s mobile number instead of the Twilio number.")
+            if row["color"] not in event_colors:
+                raise ValueError("Choose a calendar color for each person.")
+            members[number] = {"name": name, "color": row["color"], "since": previous.get(number, {}).get("since", now)}
+        save(members=members)
+    wake.set()
+
+
+weekdays = {name.lower(): i for names in (calendar.day_name, calendar.day_abbr)
+            for i, name in enumerate(names)}
+weekdays.update(tues=1, thur=3, thurs=3)
+month_names = {name.lower(): i for names in (calendar.month_name, calendar.month_abbr)
+               for i, name in enumerate(names) if name}
+date_pattern = re.compile(
+    r"\b(today|day after tomorrow|tomorrow|tonight|(?:(?:next|this) )?(?:" + "|".join(weekdays) +
+    r")|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/\d{4})?|(?:" + "|".join(month_names) +
+    r")\.? +\d{1,2}(?:st|nd|rd|th)?(?:,? +\d{4})?)\b", re.I)
+time_pattern = re.compile(r"\b(?:at +)?(noon|midnight|\d{1,2}(?::\d\d)? *[ap]\.?m\.?|\d{1,2}:\d\d)\b", re.I)
+unclear = re.compile(r"\b(?:yesterday|weekends?|weeks?|months?|years?|someday|sometime|later|soon|"
+                     r"morning|afternoon|evening|night|daily|weekly|monthly|every|next|this|"
+                     r"at +\d+|in +\d+|\d+(?:st|nd|rd|th)|"
+                     + "|".join(month_names) + r")\b|\d[/-]\d|\d:\d|\?", re.I)
+
+
+def event(title, day, clock=None):
+    if not 1900 <= day.year <= 9998:
+        raise ValueError("Choose a date in the calendar range.")
+    if not clock:
+        return {"summary": title, "start": {"date": day.isoformat()},
+                "end": {"date": (day + timedelta(days=1)).isoformat()}}
+    start = datetime.combine(day, datetime.strptime(clock, "%H:%M").time(), zone)
+    if start.utcoffset() != start.replace(fold=1).utcoffset():
+        raise ValueError("Choose an unambiguous local time outside the daylight saving change.")
+    end = (start.astimezone(timezone.utc) + timedelta(hours=1)).astimezone(zone)
+    return {"summary": title, "start": {"dateTime": start.isoformat(), "timeZone": zone.key},
+            "end": {"dateTime": end.isoformat(), "timeZone": zone.key}}
+
+
+def parse_note(text, today):
+    text = " ".join(text.split())
+    if re.search(r"\d{1,2}/\d{1,2}/\d{2}\b|(?<!-)\b\d{1,2}\s*(?:to|[-–])\s*\d{1,2}(?!\d|-)", text, re.I):
+        return None
+    dates = date_pattern.findall(text.lower())
+    times = time_pattern.findall(text.lower())
+    title = time_pattern.sub(" ", date_pattern.sub(" ", text))
+    title = re.sub(r"\s+", " ", title).strip(" ,.-")
+    title = re.sub(r"\s+(on|at)$", "", title, flags=re.I)
+    if (not title or len(dates) > 1 or len(times) > 1 or unclear.search(title)
+            or (dates and not times and re.search(r"\b\d{1,2}$", title))):
+        return None
+    day = today
+    clock = None
+    try:
+        if dates:
+            value = dates[0]
+            weekday = value.split()[-1]
+            if weekday in weekdays:
+                days = (weekdays[weekday] - today.weekday()) % 7
+                day += timedelta(days=days or (7 if value.startswith("next ") else 0))
+            elif value in ("tomorrow", "day after tomorrow"):
+                day += timedelta(days=1 if value == "tomorrow" else 2)
+            elif value == "tonight":
+                if not times:
+                    return None
+            elif value != "today":
+                nums = [int(n) for n in re.findall(r"\d+", value)]
+                if "-" in value:
+                    day = date(*nums)
+                else:
+                    if "/" in value:
+                        if nums[0] <= 12 and nums[1] <= 12 and nums[0] != nums[1]:
+                            return None
+                    else:
+                        nums.insert(0, month_names[value.split()[0].rstrip(".")])
+                    year = nums[2] if len(nums) == 3 else today.year + int(tuple(nums) < (today.month, today.day))
+                    day = date(year, nums[0], nums[1])
+        if times:
+            value = times[0].replace(" ", "").replace(".", "")
+            if value in ("noon", "midnight"):
+                clock = "12:00" if value == "noon" else "00:00"
+            elif value.endswith("m"):
+                clock = datetime.strptime(value, "%I:%M%p" if ":" in value else "%I%p").strftime("%H:%M")
+            elif 0 < int(value.split(":")[0]) <= 12:
+                return None
+            else:
+                clock = value
+        return event(title, day, clock)
+    except (ValueError, OverflowError):
+        return None
+
+
+def receive_messages():
+    config = settings["twilio"]
+    members = settings.get("members")
+    if not members:
+        return
+    cursor = None
+    since = max(config["since"], settings.get("last_batch", 0) - 86400)
+    seen = {k: v for k, v in settings.get("seen", {}).items() if v >= since}
+    batch = {}
+    started = int(time.time())
+    while True:
+        page = inbox(config, cursor)
+        cursor = page.get("next_page_uri")
+        for message in page["messages"]:
+            if message["direction"] != "inbound" or message["to"] != config["number"]:
+                continue
+            received = parsedate_to_datetime(message["date_created"])
+            timestamp = received.timestamp()
+            if timestamp < since:
+                cursor = None
+                continue
+            member = members.get(message["from"])
+            if not member or timestamp < member["since"] or message["status"] != "received":
+                continue
+            text = (message["body"] or "").strip()
+            if not text or text.upper() in ("STOP", "STOPALL", "UNSUBSCRIBE", "END", "CANCEL", "QUIT",
+                                            "OPTOUT", "REVOKE", "START", "YES", "UNSTOP", "HELP", "INFO"):
+                continue
+            key = hashlib.sha256(message["sid"].encode()).hexdigest()
+            if key in seen:
+                continue
+            seen[key] = timestamp
+            day = received.astimezone(zone).date()
+            batch[key] = parse_note(text, day) or {"review": text, "received": day.isoformat()}
+            if member["name"]:
+                batch[key]["member"] = {"name": member["name"], "color": member["color"]}
+        if not cursor:
+            break
+    if batch:
+        with lock:
+            if config is settings["twilio"] and members is settings["members"]:
+                save(queue={**settings.get("queue", {}), **batch}, seen=seen, last_batch=started)
+
+
+def post_events():
+    for key, item in list(settings.get("queue", {}).items()):
+        if "review" in item:
+            continue
+        payload = {"id": key, **item}
+        member = payload.pop("member", None)
+        if member:
+            payload["colorId"] = member["color"]
+            payload["extendedProperties"] = {"private": {"homeboardName": member["name"],
+                                                         "homeboardColor": member["color"]}}
+        try:
+            google(access_token(), events_path(), payload)
+        except HTTPError as error:
+            with error:
+                if error.code != 409 or not any(detail.get("reason") == "duplicate"
+                                                for detail in json.load(error)["error"]["errors"]):
+                    raise
+        with lock:
+            queue = settings["queue"].copy()
+            del queue[key]
+            save(queue=queue)
+            months.clear()
+
+
+def poll():
+    global sync_error
+    while True:
+        wake.clear()
+        problem = ""
+        if "twilio" in settings:
+            try:
+                receive_messages()
+            except (OSError, HTTPException, KeyError, ValueError, TypeError, OverflowError):
+                problem = "Unable to check Twilio. Check the connection in Calendar settings."
+        if "google" in settings:
+            try:
+                post_events()
+            except (OSError, HTTPException, KeyError, ValueError, TypeError):
+                problem = "Google Calendar sync paused. Unsent entries are saved for retry."
+        sync_error = problem
+        wake.wait(30)
+
+
+def start():
+    if store.exists():
+        settings.update(json.loads(store.read_text()))
+        config = settings.get("twilio", {})
+        if "senders" in config:
+            senders = config.pop("senders")
+            config["since"] = min(senders.values())
+            settings["members"] = {number: {"name": "", "color": "", "since": since}
+                                   for number, since in senders.items()}
+    threading.Thread(target=poll, daemon=True).start()
+
+
+def resolve(body):
+    title = str(body.get("title", "")).strip()
+    if not 0 < len(title) <= 1600:
+        raise ValueError("Enter a title of up to 1,600 characters.")
+    try:
+        item = event(title, date.fromisoformat(body["date"]), body.get("time"))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ValueError("Choose a valid date and an unambiguous Eastern time.")
+    with lock:
+        key = str(body.get("id", ""))
+        queue = settings.get("queue", {}).copy()
+        if "review" not in queue.get(key, {}):
+            raise ValueError("This note has already been reviewed.")
+        if "member" in queue[key]:
+            item["member"] = queue[key]["member"]
+        queue[key] = item
+        save(queue=queue)
+    wake.set()
+
+
+def load_month(first):
+    after = (first + timedelta(days=32)).replace(day=1)
+    params = {"timeMin": datetime.combine(first, datetime.min.time(), zone).isoformat(),
+              "timeMax": datetime.combine(after, datetime.min.time(), zone).isoformat(),
+              "singleEvents": "true", "timeZone": zone.key, "maxResults": 2500,
+              "fields": "nextPageToken,items(status,summary,start,end,extendedProperties/private)"}
+    entries = []
+    while True:
+        result = google(access_token(), events_path() + "?" + urlencode(params))
+        for item in result.get("items", []):
+            if item.get("status") == "cancelled":
+                continue
+            start, end = item["start"], item["end"]
+            clock = ""
+            if "date" in start:
+                day = date.fromisoformat(start["date"])
+                last = date.fromisoformat(end["date"]) - timedelta(days=1)
+            else:
+                local = datetime.fromisoformat(start["dateTime"]).astimezone(zone)
+                day = local.date()
+                clock = local.strftime("%H:%M")
+                last = max(day, (datetime.fromisoformat(end["dateTime"]).astimezone(zone)
+                                 - timedelta(microseconds=1)).date())
+            current = max(day, first)
+            props = item.get("extendedProperties", {}).get("private", {})
+            name, color = props.get("homeboardName"), props.get("homeboardColor")
+            while current <= last and current < after:
+                entry = {"day": current.isoformat(), "time": clock if current == day else "",
+                         "title": item.get("summary") or "Untitled event"}
+                if name and color in event_colors:
+                    entry["member"] = {"name": name, "color": color}
+                entries.append(entry)
+                current += timedelta(days=1)
+        if not result.get("nextPageToken"):
+            return sorted(entries, key=lambda entry: (entry["day"], entry["time"], entry["title"]))
+        params["pageToken"] = result["nextPageToken"]
+
+
+def calendar_data(month):
+    first = date.fromisoformat(month + "-01")
+    if not 1900 <= first.year <= 9998:
+        raise ValueError("Choose a valid month.")
+    queue = settings.get("queue", {})
+    reviews = [{"id": k, **v} for k, v in queue.items() if "review" in v]
+    data = {"connected": "google" in settings, "sms": "twilio" in settings, "reviews": reviews,
+            "events": [], "error": sync_error, "waiting": len(queue) - len(reviews)}
+    if data["connected"]:
+        cached, entries = months.get(first, (0, []))
+        if not cached or time.monotonic() - cached >= 30:
+            try:
+                entries = load_month(first)
+                with lock:
+                    if len(months) >= 12:
+                        months.pop(next(iter(months)))
+                    months[first] = (time.monotonic(), entries)
+            except (OSError, HTTPException, ValueError, KeyError, TypeError):
+                data["error"] = "Cannot refresh Google Calendar. Check the connection on the host Mac."
+        data["events"] = entries
+    return data
+
+
+def setup_data():
+    config = settings.get("twilio", {})
+    return {"connected": "google" in settings, "account": config.get("account", ""),
+            "key": config.get("key", ""), "number": config.get("number", ""),
+            "members": [{"number": number, "name": m["name"], "color": m["color"]}
+                        for number, m in settings.get("members", {}).items()], "error": sync_error}
