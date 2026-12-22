@@ -139,15 +139,18 @@ function describe(code,day){
 function skyIcon(code,day){
   const label=describe(code,day);
   let sky="";
-  if(code<3)sky=day?'<g fill="#ffbd3b" stroke="#efa22b" stroke-width="1.3"><circle cx="20" cy="17" r="8.5"/><path stroke-width="2.4" d="M20 3v2m0 24v2M6 17h2m24 0h2M10 7l1.6 1.6m16.8 16.8L30 27M10 27l1.6-1.6M28.4 8.6 30 7" /></g>':'<path fill="#7e99d1" d="M23 4A13 13 0 1 0 33 24 13 13 0 0 1 23 4Z"/><path fill="#ffbc37" d="m29 6 1.6 4 4 1.6-4 1.6L29 17l-1.6-3.8-4-1.6 4-1.6Z"/>';
+  if(code<3)sky=day?'<circle fill="#ffd34e" cx="20" cy="18" r="9.5"/><path stroke="#ffd34e" stroke-width="2.6" d="M20 2v3m0 26v3M4 18h3m26 0h3M8.7 6.7l2.1 2.1m18.4 18.4 2.1 2.1m-22.6 0 2.1-2.1M29.2 8.8l2.1-2.1"/>':'<path fill="var(--cloud,#789ac3)" d="M16 3a15 15 0 1 0 19 20A15 15 0 0 1 16 3Z"/><path fill="#ffdc77" d="m28 3 1.8 5.2L35 10l-5.2 1.8L28 17l-1.8-5.2L21 10l5.2-1.8Z"/>';
   let cloud="";
   if(code>0){
-    if(code===3)cloud='<path fill="#95b4c8" d="M10 20a5 5 0 1 1 0-10 7.6 7.6 0 0 1 14.9 2A4 4 0 0 1 25 20Z"/>';
-    cloud+='<path fill="#cee0ee" stroke="#92b1c6" stroke-width="1.3" d="M9 26a5.7 5.7 0 0 1-.4-11.4 9.4 9.4 0 0 1 18.1 1.3A5.2 5.2 0 1 1 28 26Z"/>';
-    if(code<3){cloud=`<g transform="translate(10 9) scale(.82)">${cloud}</g>`;sky=`<g transform="translate(-2 -1) scale(.82)">${sky}</g>`}
-    if(code>=45&&code<50)cloud+='<path stroke="#8eadbe" stroke-width="2" d="M9 29h18m-13 3h17"/>';
-    else if(code>=95)cloud+='<path fill="#e9a41e" d="m22 20-8 9h5l-2 6 9-10h-6Z"/>';
-    else if(code>=50)cloud+='<path stroke="#479bda" stroke-width="2.5" d="m12 29-1 3m9-3-1 3m9-3-1 3"/>';
+    cloud='<path fill="var(--cloud,#92b2cf)" d="M10 24a7 7 0 0 1-.6-14 10.5 10.5 0 0 1 20.2 1A6.5 6.5 0 1 1 31 24Z"/>';
+    if(code<3){
+      sky=`<g transform="translate(8 0) scale(.76)">${sky}</g>`;
+      cloud=`<g transform="translate(0 11) scale(.82)">${cloud}</g>`;
+    }else if(code===3)cloud=`<g transform="translate(10 1) scale(.77)" opacity=".55">${cloud}</g><g transform="translate(-1 7) scale(.93)">${cloud}</g>`;
+    else if(code<50)cloud+='<path stroke="var(--cloud,#92b2cf)" stroke-width="2.2" d="M6 28h26M12 33h23"/>';
+    else if(code>=95)cloud+='<path fill="#ffcc3d" d="m22 17-9 11h6l-2 8 11-13h-7Z"/>';
+    else if(label==="Snow")cloud+='<path stroke="var(--cloud,#92b2cf)" stroke-width="3.5" d="M11 29h0m9 4h0m9-4h0"/>';
+    else cloud+='<path stroke="var(--rain,#3097cf)" stroke-width="3" d="m13 28-2 4m10-4-2 6m10-6-2 4"/>';
   }
   return `<svg viewBox="0 0 40 35" role="img" aria-label="${label}" stroke-linecap="round">${sky}${cloud}</svg>`;
 }
@@ -157,15 +160,24 @@ function renderWeather(){
   const start=h.time.findIndex(t=>t.slice(0,13)===c.time.slice(0,13));
   const offset=$(".hourly")?.scrollLeft||0;
   const hours=h.time.slice(start,start+24).map((iso,i)=>{
-    const hour=Number(iso.slice(11,13)), pos=start+i;
-    return `<span class="hour"><span>${i?(hour%12||12)+(hour>=12?" PM":" AM"):"Now"}</span>${skyIcon(i?h.weather_code[pos]:c.weather_code,i?h.is_day[pos]:c.is_day)}<strong>${Math.round(i?h.temperature_2m[pos]:c.temperature_2m)}°</strong></span>`;
+    const hour=Number(iso.slice(11,13)), pos=start+i, chance=h.precipitation_probability[pos];
+    return `<span class="hour"><span>${i?(hour%12||12)+(hour>=12?"PM":"AM"):"Now"}</span>
+      ${skyIcon(i?h.weather_code[pos]:c.weather_code,i?h.is_day[pos]:c.is_day)}
+      <small>${chance>=20?chance+"%":""}</small>
+      <strong>${Math.round(i?h.temperature_2m[pos]:c.temperature_2m)}°</strong></span>`;
   }).join("");
+  const sky=c.weather_code<2?"clear":c.weather_code===2?"partly":c.weather_code<50?"cloudy":"precipitation";
   $("#weather").classList.toggle("night",!c.is_day);
-  updateWidget("weather",`<button class="weather-scene" data-act="forecast" aria-label="Open weather forecast for ${safe(state.place.name)}">
-    <span class="place">${icon("location")}<span>${safe(state.place.name)}</span></span>
-    <span class="temp">${Math.round(c.temperature_2m)}<small>°</small></span>
-    <span class="condition">${describe(c.weather_code,c.is_day)}</span>
-    <span class="highlow"><span>H ${Math.round(d.temperature_2m_max[0])}°</span><span>L ${Math.round(d.temperature_2m_min[0])}°</span></span>
+  updateWidget("weather",`<div class="weather-sky" data-sky="${sky}" aria-hidden="true"></div>
+    <button class="weather-scene" data-act="forecast" aria-label="Open weather forecast for ${safe(state.place.name)}" aria-describedby="weather-temp weather-condition weather-range">
+      <span>
+        <span class="place"><span>${safe(state.place.name)}</span><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M17.7 1.3a.8.8 0 0 1 1 1L11.7 18a.9.9 0 0 1-1.7-.3l-.7-7-7-.7A.9.9 0 0 1 2 8.3Z"/></svg></span>
+        <span class="temp" id="weather-temp">${Math.round(c.temperature_2m)}°</span>
+      </span>
+      <span>${skyIcon(c.weather_code,c.is_day)}
+        <span class="condition" id="weather-condition">${describe(c.weather_code,c.is_day)}</span>
+        <span class="highlow" id="weather-range">H:${Math.round(d.temperature_2m_max[0])}° &nbsp;L:${Math.round(d.temperature_2m_min[0])}°</span>
+      </span>
     </button><div class="hour-row" role="group" aria-label="Hourly forecast">
       ${btn("earlierHours","prev","Earlier hours","hour-nav")}
       <button data-act="forecast" class="hourly" aria-label="See seven-day forecast">${hours}</button>
