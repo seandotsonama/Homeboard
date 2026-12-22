@@ -1135,7 +1135,8 @@ document.addEventListener("click",async e=>{
   if(d.page){
     panel.close();
     if(d.page===(board.dataset.view||"home"))return;
-    if(location.hash==="#calendar")history.replaceState(null,"",location.pathname);
+    if(d.page==="calendar")history.replaceState(null,"","#calendar");
+    else if(location.hash==="#calendar")history.replaceState(null,"",location.pathname);
     stopRadar();
     if(d.page==="home")delete board.dataset.view;else board.dataset.view=d.page;
     renderBoard();refresh();loadBlink();
