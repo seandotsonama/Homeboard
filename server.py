@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 import time
 from email.utils import parsedate_to_datetime
@@ -9,6 +10,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 import blink_cameras
+import household_calendar
 
 file = Path("/data/home.json")
 state_lock = threading.Lock()
@@ -110,7 +112,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def log_request(self, code="-", size="-"):
-        if not self.path.startswith("/api/blink/"):
+        if not self.path.startswith(("/api/blink/", "/api/calendar", "/?")):
             super().log_request(code, size)
 
     def reply(self, data, status=200, cookie=None):
@@ -126,11 +128,34 @@ class Handler(SimpleHTTPRequestHandler):
     def valid_host(self):
         return self.headers.get("Host", "").split(":")[0] in {"127.0.0.1", "localhost", "100.84.124.11"}
 
+    def calendar_admin(self):
+        return self.server.server_port == 8788 and re.fullmatch(
+            r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", self.headers["Host"])
+
     def do_GET(self):
         if not self.valid_host():
             return self.send_error(403)
         url = urlsplit(self.path)
         args = parse_qs(url.query)
+        if url.path == "/api/calendar":
+            try:
+                data = household_calendar.calendar_data(args.get("month", [""])[0])
+            except ValueError:
+                return self.reply({"error": "Choose a valid calendar month."}, 400)
+            return self.reply(data)
+        if url.path in ("/api/calendar/setup", "/calendar-setup") or (url.path == "/" and "state" in args):
+            if not self.calendar_admin():
+                return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
+            if url.path == "/api/calendar/setup":
+                return self.reply(household_calendar.setup_data())
+            if url.path == "/":
+                status = household_calendar.finish_login(args)
+                self.send_response(303)
+                self.send_header("Location", "/calendar-setup?google=" + status)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            self.path = "/index.html"
+            return super().do_GET()
         if url.path.startswith("/api/blink/"):
             return blink_cameras.dispatch(self, url.path)
         if url.path in ("/", "/editor", "/display", "/blink"):
@@ -172,19 +197,34 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        if (not self.valid_host() or not self.path.startswith("/api/blink/") or
+        calendar = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/review")
+        if (not self.valid_host() or not (self.calendar_admin() if calendar else self.path.startswith("/api/blink/")) or
                 self.headers.get("Origin") != "http://" + self.headers["Host"] or
                 self.headers.get_content_type() != "application/json"):
-            return self.reply({"error": "Open camera setup from Homeboard."}, 403)
+            return self.reply({"error": "Open calendar setup on the host Mac." if calendar else
+                               "Open camera setup from Homeboard."}, 403)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= 4096:
+            if not 0 < size <= (16384 if calendar else 4096):
                 raise ValueError()
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError()
         except ValueError:
-            return self.reply({"error": "Invalid camera request."}, 400)
+            return self.reply({"error": "Invalid request."}, 400)
+        if calendar:
+            try:
+                if self.path == "/api/calendar/google":
+                    return self.reply({"url": household_calendar.login(body.get("installed"), self.headers["Host"])})
+                if self.path == "/api/calendar/twilio":
+                    household_calendar.configure_sms(body)
+                else:
+                    household_calendar.resolve(body)
+                return self.reply({"saved": True})
+            except ValueError as reason:
+                return self.reply({"error": str(reason)}, 400)
+            except OSError:
+                return self.reply({"error": "Could not save calendar data on the host Mac."}, 500)
         blink_cameras.dispatch(self, self.path, body)
 
     def do_PUT(self):
@@ -220,6 +260,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply({"error": "Could not save to the Docker volume."}, 500)
 
 
+household_calendar.start()
 setup_server = ThreadingHTTPServer(("0.0.0.0", 8788), Handler)
 threading.Thread(target=setup_server.serve_forever, daemon=True).start()
 ThreadingHTTPServer(("0.0.0.0", 8787), Handler).serve_forever()
