@@ -321,7 +321,10 @@ function radarView(big=false){
   return `<div class="map">
       <div class="tiles"></div><div class="precip"></div><span class="location-dot"></span>
       ${big?"":'<button class="map-click" data-act="map" aria-label="Expand radar"></button>'}
-      <div class="map-tools">${btn("zoomIn","plus","Zoom in","zoom") + btn("zoomOut","minus","Zoom out","zoom")}</div>
+      <div class="map-tools">
+        ${btn("zoomIn","plus","Zoom in","zoom") + btn("zoomOut","minus","Zoom out","zoom")}
+        ${big?"":btn("map","full","Expand radar","zoom")}
+      </div>
       <div class="credits"><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a target="_blank" rel="noopener" href="https://www.rainviewer.com/">Radar by RainViewer</a></div>
     </div>
     <div class="radar-range">${btn("play","play","Play radar")}
@@ -918,7 +921,8 @@ function timerPopup(){
 }
 
 function errorView(key){
-  updateWidget(key,titleBar(key)+`<div class="empty">${widgets[key][0]} unavailable<button class="text-btn" data-retry="${key}">Try again</button>${key==="weather"?'<button class="text-btn admin" data-act="location">Change city</button>':""}</div>`);
+  const heading=key==="radar"&&!board.dataset.view?"":titleBar(key);
+  updateWidget(key,heading+`<div class="empty">${widgets[key][0]} unavailable<button class="text-btn" data-retry="${key}">Try again</button>${key==="weather"?'<button class="text-btn admin" data-act="location">Change city</button>':""}</div>`);
 }
 async function loadWeather(){
   const id=++weatherID;
@@ -952,7 +956,8 @@ async function loadRadar(){
 }
 function renderRadar(){
   const expanded=board.dataset.view==="radar";
-  updateWidget("radar",titleBar("radar",`<div class="pair"><span class="radar-place">${safe(state.place.name.split(",")[0])}</span>${expanded?"":btn("map","full","Expand radar")}</div>`)+radarView(expanded));
+  const heading=expanded?titleBar("radar",`<div class="pair"><span class="radar-place">${safe(state.place.name.split(",")[0])}</span></div>`):"";
+  updateWidget("radar",heading+radarView(expanded));
   if($("#radar .map"))mapWatch.observe($("#radar .map"));
   frame();
 }
