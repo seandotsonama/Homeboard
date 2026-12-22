@@ -1185,39 +1185,94 @@ async function calendarSetup(result){
 }
 const timerAlert=$("#timer-alert"), enableSound=$("#timer-enable");
 const timers=[null,null];
-let nextTimer, timerTick, audio, chime, ringing, ringTime, soundTest;
+const ringLimit=3*60*1000;
+const numberOffsets=[
+  0,0.61,1.21,1.85,2.45,3.08,3.66,4.36,4.92,5.57,6.21,6.99,7.65,
+  8.54,9.42,10.32,11.25,12.23,12.96,13.8,14.48,15.36,16.23,17.1,18.01,18.91,
+  19.81,20.73,21.55,22.36,23.03,23.96,24.88,25.83,26.74,27.7,28.64,29.56,30.42,
+  31.38,32.05,33.06,33.99,34.94,35.89,36.84,37.78,38.72,39.59,40.51,41.17,42.04,
+  42.99,43.97,44.9,45.83,46.77,47.75,48.61,49.5,50.24,51.17,52.13,53.09,54.05,
+  54.98,55.97,56.96,57.86,58.78,59.55,60.52,61.48,62.46,63.46,64.48,65.51,66.55,
+  67.48,68.42,69.05,69.98,70.87,71.8,72.69,73.59,74.5,75.42,76.23,77.12,77.86,
+  78.79,79.73,80.68,81.62,82.57,83.57,84.57,85.45,86.38
+];
+const presetClips={1:[86.38,88.45],5:[88.45,90.63],10:[90.63,92.69],15:[92.69,94.93],30:[94.93,97.11]};
+const hourClips={one:[97.11,97.78],many:[97.78,98.55],last:[99.99,101.77]};
+const minuteClips={one:[98.55,99.24],many:[99.24,99.99],last:[101.77,103.51]};
+const secondClips={last:[103.51,105.29]};
+const announcements=new Map();
+let nextTimer, timerTick, audio, chime, chimeLoading, ringing, ringTime, soundTest, voice;
 const digits=n=>String(n).padStart(2,"0");
 const alarmDay=date=>date.toDateString()===new Date().toDateString()?"Today":"Tomorrow";
 function timerText(ms){
   const seconds=Math.ceil(ms/1000);
   return (seconds>=3600?Math.floor(seconds/3600)+":":"")+digits(Math.floor(seconds/60)%60)+":"+digits(seconds%60);
 }
+async function loadTimerAudio(name){
+  const response=await fetch("/"+name+".mp3");
+  if(!response.ok)throw new Error("Timer audio unavailable");
+  return audio.decodeAudioData(await response.arrayBuffer());
+}
 function prepareSound(){
   if(!audio){
     audio=new AudioContext();
-    audio.onstatechange=syncSound;
-    const rate=audio.sampleRate;
-    chime=audio.createBuffer(1,rate*3,rate);
-    const samples=chime.getChannelData(0);
-    for(const [note,hz] of [659,880,1109].entries()){
-      for(let i=0;i<rate;i++){
-        const t=i/rate;
-        samples[Math.round(note*.24*rate)+i]+=.28*Math.min(1,t*100)*Math.exp(-6*t)*Math.sin(2*Math.PI*hz*t);
-      }
-    }
+    audio.onstatechange=tickTimer;
   }
-  if(audio.state!=="running")audio.resume().catch(syncSound);
+  if(audio.state!=="running")audio.resume().catch(tickTimer);
+  if(!chimeLoading){
+    chimeLoading=loadTimerAudio("marimba").then(buffer=>{chime=buffer},()=>{
+      chimeLoading=null;
+      notify("Marimba is unavailable. Check the connection and try again.");
+    }).then(tickTimer);
+  }
+  return chimeLoading;
+}
+async function announceTimer(timer){
+  let buffer;
+  try{
+    voice??=loadTimerAudio("timer-voice");
+    buffer=await voice;
+  }catch{
+    voice=null;
+    return notify("Timer started. Voice unavailable.");
+  }
+  if(!timers.includes(timer)||timer.end<=Date.now()||audio.state!=="running")return;
+  const preset=presetClips[timer.duration/60000];
+  const parts=[];
+  if(preset)parts.push(preset);
+  else{
+    const seconds=timer.duration/1000;
+    const units=[[Math.floor(seconds/3600),hourClips],[Math.floor(seconds/60)%60,minuteClips],[seconds%60,secondClips]]
+      .filter(([value])=>value);
+    units.forEach(([value,clips],i)=>{
+      parts.push([numberOffsets[value-1],numberOffsets[value]]);
+      parts.push(i===units.length-1?clips.last:value===1?clips.one:clips.many);
+    });
+  }
+  let startAt=Math.max(audio.currentTime,...Array.from(announcements.values(),item=>item.until));
+  const sources=[];
+  for(const [start,end] of parts){
+    const source=audio.createBufferSource();
+    source.buffer=buffer;
+    source.connect(audio.destination);
+    source.start(startAt,start,end-start);
+    sources.push(source);
+    startAt+=end-start;
+  }
+  announcements.set(timer,{sources,until:startAt+.15});
+  sources.at(-1).onended=()=>announcements.delete(timer);
 }
 function playChime(repeat,start=0){
   const source=audio.createBufferSource();
   source.buffer=chime;source.loop=repeat;
   source.connect(audio.destination);
   source.start(Math.max(0,start));
+  if(repeat)source.stop(start+ringLimit/1000);
   return source;
 }
-function syncSound(){
-  const ready=audio?.state==="running";
-  const target=nextTimer&&ready?audio.currentTime+(nextTimer.end-Date.now())/1000:null;
+function syncSound(alarm,now){
+  const ready=audio?.state==="running"&&chime;
+  const target=alarm&&ready?audio.currentTime+(alarm.end-now)/1000:null;
   if(ringing&&(target===null||Math.abs(target-ringTime)>.25)){
     ringing.stop();
     ringing=null;
@@ -1226,7 +1281,7 @@ function syncSound(){
     ringTime=target;
     ringing=playChime(true,target);
   }
-  enableSound.hidden=!nextTimer||ready||timerAlert.open;
+  enableSound.hidden=!alarm||timerAlert.open||(audio?.state==="running"&&!!chimeLoading);
   if(timerAlert.open){
     const number=timers.indexOf(nextTimer)+1;
     const label=nextTimer.duration?"Timer "+number+" · "+timerText(nextTimer.duration):"Alarm "+number;
@@ -1234,41 +1289,48 @@ function syncSound(){
   }
 }
 enableSound.onclick=()=>{
-  try{prepareSound();syncSound()}catch{notify("Sound is unavailable on this screen")}
+  try{prepareSound();tickTimer()}catch{notify("Sound is unavailable on this screen")}
 };
 function addTimer({duration,end}){
   const index=timers.indexOf(null);
   if(index===-1)return;
+  soundTest?.stop();
   timers[index]=duration?{duration,end:Date.now()+duration}:{end};
   updateTimers();
+  if(duration&&audio)announceTimer(timers[index]);
 }
 function updateTimers(){
   if(timers.some(Boolean))sessionStorage.setItem("homeboard-timer",JSON.stringify(timers));
   else sessionStorage.removeItem("homeboard-timer");
-  const first=timers.filter(t=>t?.end).sort((a,b)=>a.end-b.end)[0];
-  if(first!==nextTimer){
-    ringing?.stop();
-    ringing=null;
-    nextTimer=first;
+  for(const [timer,{sources}] of announcements){
+    if(timers.includes(timer))continue;
+    for(const source of sources)source.stop();
+    announcements.delete(timer);
   }
-  if(nextTimer){
+  if(timers.some(t=>t?.end)){
     try{prepareSound()}catch{notify("Sound is unavailable on this screen")}
   }
   renderTimer();
   tickTimer();
-  syncSound();
 }
 function tickTimer(){
   clearTimeout(timerTick);
-  if(!nextTimer)return;
   const now=Date.now();
-  if(nextTimer.end<=now){
+  const pending=timers.filter(t=>t?.end).sort((a,b)=>a.end-b.end);
+  const alarm=pending.find(t=>t.end+ringLimit>now);
+  nextTimer=pending[0];
+  if(nextTimer?.end+ringLimit<=now&&pending[1]?.end<=now)nextTimer=pending[1];
+  if(nextTimer?.end<=now){
+    $("#timer-message").textContent=nextTimer.duration?"Time’s up":shortTime(new Date(nextTimer.end));
     if(!timerAlert.open){
       soundTest?.stop();
-      $("#timer-message").textContent=nextTimer.duration?"Time’s up":shortTime(new Date(nextTimer.end));
       timerAlert.showModal();
-      syncSound();
     }
+  }
+  syncSound(alarm,now);
+  if(!alarm)return;
+  if(timerAlert.open){
+    timerTick=setTimeout(tickTimer,alarm.end>now?alarm.end-now:alarm.end+ringLimit-now);
     return;
   }
   let delay=Math.min(nextTimer.end-now,timers.some(t=>t?.duration&&t.end)?1000:30000);
@@ -1411,13 +1473,15 @@ function timerPopup(){
     $("[data-act=increase]",input.parentElement).onclick=()=>step(1);
     $("[data-act=decrease]",input.parentElement).onclick=()=>step(-1);
   }
-  $("#test-sound").onclick=()=>{
+  $("#test-sound").onclick=async()=>{
     const status=$(".timer-sound span");
     try{
-      prepareSound();
+      await prepareSound();
+      if(!status.isConnected||!panel.open||timerAlert.open)return;
+      if(!chime){status.textContent="Marimba unavailable. Try again.";return}
       soundTest?.stop();
       const test=soundTest=playChime(false);
-      status.textContent="Listen for three notes.";
+      status.textContent="Listen for Marimba.";
       test.onended=()=>{if(soundTest===test)status.textContent="Keep Homeboard open on this screen."};
     }catch{status.textContent="Sound is unavailable on this screen."}
   };
@@ -1877,7 +1941,7 @@ setInterval(()=>{if(!document.hidden&&!draft&&$("#cameras")&&!viewing)loadBlink(
 document.addEventListener("fullscreenchange",appearance);
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden){stopRadar();stopVideo();return}
-  if(nextTimer&&!timerAlert.open){tickTimer();syncSound()}
+  if(nextTimer)tickTimer();
   clock();sync();if(state&&!draft){refresh();loadBlink()}
 });
 const savedTimer=sessionStorage.getItem("homeboard-timer");
