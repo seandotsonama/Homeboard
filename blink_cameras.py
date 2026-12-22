@@ -40,12 +40,44 @@ threading.Thread(target=loop.run_forever, daemon=True).start()
 
 
 class VerifiedStream(BlinkLiveStream):
+    tls = ssl.create_default_context(cadata="""
+-----BEGIN CERTIFICATE-----
+MIIECTCCAvGgAwIBAgIJANiVYtwQer2wMA0GCSqGSIb3DQEBCwUAMIGaMQswCQYD
+VQQGEwJVUzEWMBQGA1UECAwNTWFzc2FjaHVzZXR0czEPMA0GA1UEBwwGQm9zdG9u
+MQ8wDQYDVQQKDAZBbWF6b24xDjAMBgNVBAsMBUJsaW5rMRswGQYDVQQDDBIqLmlt
+bWVkaWEtc2VtaS5jb20xJDAiBgkqhkiG9w0BCQEWFWFkbWluQGltbWVkaWFzZW1p
+LmNvbTAeFw0xNjEyMzEyMzAwMDBaFw0zOTAxMTcyMzAwMDBaMIGaMQswCQYDVQQG
+EwJVUzEWMBQGA1UECAwNTWFzc2FjaHVzZXR0czEPMA0GA1UEBwwGQm9zdG9uMQ8w
+DQYDVQQKDAZBbWF6b24xDjAMBgNVBAsMBUJsaW5rMRswGQYDVQQDDBIqLmltbWVk
+aWEtc2VtaS5jb20xJDAiBgkqhkiG9w0BCQEWFWFkbWluQGltbWVkaWFzZW1pLmNv
+bTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAJMeg6NsRJe3jA5FwkVZ
+vzXXXKLQ9Gr6FHyQWg1BaNf3Ra+EM/+IBIBZMAKNl5PNAU/XEsh7/Mbfsom/+qmR
+yIXI7V4AFNbcRa5aXJRHdtXQnUdF4Bk20DHQGmuE1NqSkB1MWfy/KDFx9Vy0MwHj
+BlfkAqjBjZxE7JYUSgv9SpfRfu5wKGACnfxBcPXNil8Q6l0gEQIzxAseuPFluugd
+YSeygbHNF9pCGpj6RMOMjlTyH+PMWtVZreO3IUjed5rJp+Ux9b594X6m7CiqN7vp
+hdVIAgbAdtL6KFdf4RCiVCWJgsu1rhqdKVotDpOpCdYBLrg6loux6JNEfqtFDeJr
+ThECAwEAAaNQME4wHQYDVR0OBBYEFJ+eefswfz4IjsNOevws6dxD5/ViMB8GA1Ud
+IwQYMBaAFJ+eefswfz4IjsNOevws6dxD5/ViMAwGA1UdEwQFMAMBAf8wDQYJKoZI
+hvcNAQELBQADggEBACqKbnlnCTtEmBjZao5rjSPmjKxZJuRZk2bosuSWDnnIqDQD
+YQcL5fZv4wGgz7r76CiRma77z46aYKJAVSQkHVv1BpJgf1aBHmXuWdHcvXMSH8HO
+dkGLG1d/UIDAdI2X6DlOwN/ALuxt7PlPb9C+Urh5bvBdxn0kJqQ6gMujoPN8ZtKq
+WW+WW5/Zs5ZAbT4Ppgbte7febtbwA6e0ttmRwqxsnBNUtlDscXFA/BL5AWQ0cEQU
+mXrwcThQR2DtREu31kd9+M/CUqzO7mjIIsTygQ/rLAgJLVlpm/2Drsy3vh6Nj9Ng
+blpUmW3ZPdnqJ1YyDXkLPe2Mo+MgXNhsl4fAq7k=
+-----END CERTIFICATE-----
+""")
+
     async def auth(self):
         self.target_reader, self.target_writer = await asyncio.open_connection(
-            self.target.hostname, self.target.port, ssl=ssl.create_default_context()
+            self.target.hostname, self.target.port, ssl=self.tls,
+            server_hostname=urlsplit(self.camera.sync.blink.urls.base_url).hostname,
         )
         self.target_writer.write(self.get_auth_header())
         await self.target_writer.drain()
+
+    async def send(self):
+        with contextlib.closing(self.target_writer):
+            await super().send()
 
 
 def persist():
@@ -186,6 +218,8 @@ async def status(h, local):
 
 async def send_video(h, cam):
     global live_task
+    if live_task:
+        await asyncio.wait({live_task}, timeout=2)
     if live_task:
         return h.reply({"error": "Another live view is open. Close it and try again."}, 409)
     proc = None

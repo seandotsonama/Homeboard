@@ -3,18 +3,19 @@ const $ = (q, parent = document) => parent.querySelector(q);
 const $$ = (q, parent = document) => [...parent.querySelectorAll(q)];
 const board = $("#board"), panel = $("#panel"), root = document.documentElement;
 const screenOnly = location.pathname === "/display";
-const defaults = { rows: [[["weather",4],["radar",4],["notes",4]],[["news",6],["cameras",6]]], split: 50 };
+const defaults = { rows: [[["weather",4],["radar",4],["notes",4]],[["timer",4],["cameras",4]]], split: 50 };
 const widgets = {
   weather:["Weather","cloud","Current conditions and hourly forecast"],
   radar:["Radar","radar","Local precipitation and playback"],
   notes:["Notes","note","Shared, editable sticky notes"],
+  timer:["Timer","timer","Two countdowns or alarms on this screen"],
   news:["Top stories","news","Headlines by topic from BBC News"],
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
   calendar:["Calendar","calendar","Browse the days of each month"]
 };
 const pages={
   home:["Home","home"],calendar:widgets.calendar,music:["Music","music"],weather:["Weather","weather"],radar:widgets.radar,
-  cameras:["Cameras","camera"],notes:widgets.notes,news:["News","news"],settings:["Settings","gear"]
+  cameras:["Cameras","camera"],notes:widgets.notes,timer:widgets.timer,news:["News","news"],settings:["Settings","gear"]
 };
 const paths = {
   music:'<path d="M9 18V5l12-3v13M9 9l12-3"/><ellipse cx="5.5" cy="18.5" rx="3.5" ry="2.5"/><ellipse cx="17.5" cy="15.5" rx="3.5" ry="2.5"/>',
@@ -36,6 +37,10 @@ const paths = {
   plus:'<path d="M5 12h14M12 5v14"/>', minus:'<path d="M5 12h14"/>', close:'<path d="m6 6 12 12M6 18 18 6"/>',
   play:'<path d="M6 3.7q0-1.3 1-0.7L21 12 7 21q-1 .6-1-.7Z" fill="currentColor" stroke="none"/>',
   pause:'<path d="M8 5v14M16 5v14" stroke-width="4"/>',
+  timer:'<circle cx="12" cy="13.6" r="8.3"/><path d="M9.5 2h5m-2.5 0v3m6.2 2.5L20.5 5M12 9.2v4.5l2.6 1.5"/>',
+  alarm:'<circle cx="12" cy="13.2" r="8.2"/><path d="M2.4 6.4 6 2.8M18 2.8l3.6 3.6M6.3 19.2 4.5 21.5m13.2-2.3 1.8 2.3M12 9v4.2l3 1.7"/>',
+  speaker:'<path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
+  up:'<path d="m6 15 6-6 6 6"/>',
   down:'<path d="m6 9 6 6 6-6"/>', prev:'<path d="m15 6-6 6 6 6"/>', next:'<path d="m9 6 6 6-6 6"/>',
   location:'<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/>',
   pin:'<path d="M7 3h10l-1 8 3 3v1H5v-1l3-3Z" fill="currentColor"/><path d="M12 15v7"/>',
@@ -113,6 +118,7 @@ panel.addEventListener("click",e=>{
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)panel.close();
 });
 panel.addEventListener("close",()=>{
+  soundTest?.stop();soundTest=null;
   clearTimeout(searchID);
   stopVideo();
   if(!panel.matches(".drawer"))stopRadar();
@@ -163,33 +169,115 @@ function describe(code,day){
 function skyIcon(code,day){
   const label=describe(code,day);
   let sky="";
-  if(code<3)sky=day?'<g fill="#ffbd3b" stroke="#efa22b" stroke-width="1.3"><circle cx="20" cy="17" r="8.5"/><path stroke-width="2.4" d="M20 3v2m0 24v2M6 17h2m24 0h2M10 7l1.6 1.6m16.8 16.8L30 27M10 27l1.6-1.6M28.4 8.6 30 7" /></g>':'<path fill="#7e99d1" d="M23 4A13 13 0 1 0 33 24 13 13 0 0 1 23 4Z"/><path fill="#ffbc37" d="m29 6 1.6 4 4 1.6-4 1.6L29 17l-1.6-3.8-4-1.6 4-1.6Z"/>';
+  if(code<3)sky=day?'<circle fill="#ffd34e" cx="20" cy="18" r="9.5"/><path stroke="#ffd34e" stroke-width="2.6" d="M20 2v3m0 26v3M4 18h3m26 0h3M8.7 6.7l2.1 2.1m18.4 18.4 2.1 2.1m-22.6 0 2.1-2.1M29.2 8.8l2.1-2.1"/>':'<path fill="var(--cloud,#789ac3)" d="M16 3a15 15 0 1 0 19 20A15 15 0 0 1 16 3Z"/><path fill="#ffdc77" d="m28 3 1.8 5.2L35 10l-5.2 1.8L28 17l-1.8-5.2L21 10l5.2-1.8Z"/>';
   let cloud="";
   if(code>0){
-    if(code===3)cloud='<path fill="#95b4c8" d="M10 20a5 5 0 1 1 0-10 7.6 7.6 0 0 1 14.9 2A4 4 0 0 1 25 20Z"/>';
-    cloud+='<path fill="#cee0ee" stroke="#92b1c6" stroke-width="1.3" d="M9 26a5.7 5.7 0 0 1-.4-11.4 9.4 9.4 0 0 1 18.1 1.3A5.2 5.2 0 1 1 28 26Z"/>';
-    if(code<3){cloud=`<g transform="translate(10 9) scale(.82)">${cloud}</g>`;sky=`<g transform="translate(-2 -1) scale(.82)">${sky}</g>`}
-    if(code>=45&&code<50)cloud+='<path stroke="#8eadbe" stroke-width="2" d="M9 29h18m-13 3h17"/>';
-    else if(code>=95)cloud+='<path fill="#e9a41e" d="m22 20-8 9h5l-2 6 9-10h-6Z"/>';
-    else if(code>=50)cloud+='<path stroke="#479bda" stroke-width="2.5" d="m12 29-1 3m9-3-1 3m9-3-1 3"/>';
+    cloud='<path fill="var(--cloud,#92b2cf)" d="M10 24a7 7 0 0 1-.6-14 10.5 10.5 0 0 1 20.2 1A6.5 6.5 0 1 1 31 24Z"/>';
+    if(code<3){
+      sky=`<g transform="translate(8 0) scale(.76)">${sky}</g>`;
+      cloud=`<g transform="translate(0 11) scale(.82)">${cloud}</g>`;
+    }else if(code===3)cloud=`<g transform="translate(10 1) scale(.77)" opacity=".55">${cloud}</g><g transform="translate(-1 7) scale(.93)">${cloud}</g>`;
+    else if(code<50)cloud+='<path stroke="var(--cloud,#92b2cf)" stroke-width="2.2" d="M6 28h26M12 33h23"/>';
+    else if(code>=95)cloud+='<path fill="#ffcc3d" d="m22 17-9 11h6l-2 8 11-13h-7Z"/>';
+    else if(label==="Snow")cloud+='<path stroke="var(--cloud,#92b2cf)" stroke-width="3.5" d="M11 29h0m9 4h0m9-4h0"/>';
+    else cloud+='<path stroke="var(--rain,#3097cf)" stroke-width="3" d="m13 28-2 4m10-4-2 6m10-6-2 4"/>';
   }
   return `<svg viewBox="0 0 40 35" role="img" aria-label="${label}" stroke-linecap="round">${sky}${cloud}</svg>`;
 }
+function renderRain(){
+  const chart=$("#rain-hour"), data=weather?.minutely_15;
+  if(!chart)return;
+  chart.hidden=true;
+  if(!Array.isArray(data?.time))return;
+  const now=Math.floor((Date.now()/1000+weather.utc_offset_seconds)/60);
+  const periods=[];
+  let covered=0;
+  for(const [i,time] of data.time.entries()){
+    const end=Date.parse(time+"Z")/60000-now;
+    const start=Math.max(0,end-15), until=Math.min(end,60);
+    if(start>=until)continue;
+    const rain=data.rain?.[i], showers=data.showers?.[i];
+    if(start!==covered||!Number.isFinite(rain)||!Number.isFinite(showers)||rain<0||showers<0)return;
+    periods.push({start,until,amount:rain+showers});
+    covered=until;
+  }
+  const wet=periods.filter(p=>p.amount>0);
+  if(covered!==60||!wet.length)return;
+  const peak=Math.max(2.5,...wet.map(p=>p.amount));
+  const bars=periods.map(p=>`<i style="flex:${p.until-p.start};height:${100*Math.sqrt(p.amount/peak)}%"></i>`).join("");
+  const summary=wet.map(p=>`${p.start} to ${p.until} minutes, ${Number(p.amount.toFixed(2))} mm per 15 minutes`).join(". ");
+  chart.setAttribute("aria-label","Rain in the next hour. "+summary);
+  chart.innerHTML=`<b><svg viewBox="0 0 16 20" fill="currentColor" aria-hidden="true"><path d="M8 0C7 3 1 9 1 13a7 7 0 0 0 14 0C15 9 9 3 8 0Z"/></svg>Rain</b>
+    <div><div>${bars}</div><span>Now</span><span>15m</span><span>30m</span><span>45m</span><span>60m</span></div>`;
+  chart.hidden=false;
+}
 function renderWeather(){
-  if(!weather)return;
+  if(!weather||!$("#weather"))return;
   const {current:c,daily:d,hourly:h}=weather;
   const start=h.time.findIndex(t=>t.slice(0,13)===c.time.slice(0,13));
-  const hours=h.time.slice(start,start+6).map((iso,i)=>{
-    const hour=Number(iso.slice(11,13)), pos=start+i;
-    return `<span class="hour"><span>${i?(hour%12||12)+(hour>=12?" PM":" AM"):"Now"}</span>${skyIcon(i?h.weather_code[pos]:c.weather_code,i?h.is_day[pos]:c.is_day)}<strong>${Math.round(i?h.temperature_2m[pos]:c.temperature_2m)}°</strong></span>`;
+  const offset=$(".hourly")?.scrollLeft||0;
+  const hours=h.time.slice(start,start+24).map((iso,i)=>{
+    const hour=Number(iso.slice(11,13)), pos=start+i, chance=h.precipitation_probability[pos];
+    return `<span class="hour"><span>${i?(hour%12||12)+(hour>=12?"PM":"AM"):"Now"}</span>
+      ${skyIcon(i?h.weather_code[pos]:c.weather_code,i?h.is_day[pos]:c.is_day)}
+      <small>${chance>=20?chance+"%":""}</small>
+      <strong>${Math.round(i?h.temperature_2m[pos]:c.temperature_2m)}°</strong></span>`;
   }).join("");
-  $("#weather")?.classList.toggle("night",!c.is_day);
-  updateWidget("weather",`<button class="weather-scene" data-act="forecast" aria-label="Open weather forecast for ${safe(state.place.name)}">
-    <span class="place">${icon("location")}<span>${safe(state.place.name)}</span></span>
-    <span class="temp">${Math.round(c.temperature_2m)}<small>°</small></span>
-    <span class="condition">${describe(c.weather_code,c.is_day)}</span>
-    <span class="highlow"><span>H ${Math.round(d.temperature_2m_max[0])}°</span><span>L ${Math.round(d.temperature_2m_min[0])}°</span></span>
-    </button><button data-act="forecast" class="hourly" aria-label="See seven-day forecast">${hours}</button>`);
+  const sunTimes=[["Sunrise",d.sunrise[0]],["Sunset",d.sunset[0]]].map(([label,iso])=>{
+    if(!iso)return "";
+    const hour=Number(iso.slice(11,13));
+    return `<time datetime="${safe(iso)}"><svg role="img" aria-label="${label}" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 18a7 7 0 0 1 14 0Z" fill="currentColor" stroke="none"/>
+      <path d="M2 21h24M2.5 16l2 .3M23.5 16.3l2-.3M5.5 9.5 7 11m14 0 1.5-1.5"/>
+      <path d="${label==="Sunrise"?"M14 9V2m-3.5 3.5L14 2l3.5 3.5":"M14 2v7m-3.5-3.5L14 9l3.5-3.5"}"/>
+    </svg>${hour%12||12}:${safe(iso.slice(14,16))} ${hour>=12?"PM":"AM"}</time>`;
+  }).join("");
+  const sky=c.weather_code<2?"clear":c.weather_code===2?"partly":c.weather_code<50?"cloudy":"precipitation";
+  $("#weather").classList.toggle("night",!c.is_day);
+  updateWidget("weather",`<div class="weather-sky" data-sky="${sky}" aria-hidden="true"></div>
+    <button class="weather-scene" data-act="forecast" aria-label="Open weather forecast for ${safe(state.place.name)}" aria-describedby="weather-temp weather-condition weather-range weather-sun">
+      <span>
+        <span class="place"><span>${safe(state.place.name)}</span><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M17.7 1.3a.8.8 0 0 1 1 1L11.7 18a.9.9 0 0 1-1.7-.3l-.7-7-7-.7A.9.9 0 0 1 2 8.3Z"/></svg></span>
+        <span class="temp" id="weather-temp">${Math.round(c.temperature_2m)}°</span>
+      </span>
+      <span>${skyIcon(c.weather_code,c.is_day)}
+        <span class="condition" id="weather-condition">${describe(c.weather_code,c.is_day)}</span>
+        <span class="highlow" id="weather-range">H:${Math.round(d.temperature_2m_max[0])}° &nbsp;L:${Math.round(d.temperature_2m_min[0])}°</span>
+        <span id="weather-sun">${sunTimes}</span>
+      </span>
+    </button><div id="rain-hour" role="img" hidden></div>
+    <div class="hour-row" role="group" aria-label="Hourly forecast">
+      ${btn("earlierHours","prev","Earlier hours","hour-nav")}
+      <button data-act="forecast" class="hourly" aria-label="See seven-day forecast">${hours}</button>
+      ${btn("laterHours","next","Later hours","hour-nav")}
+    </div>`);
+  renderRain();
+  const row=$(".hourly");
+  row.onscroll=()=>{
+    row.previousElementSibling.disabled=row.scrollLeft<=1;
+    row.nextElementSibling.disabled=row.scrollLeft+row.clientWidth>=row.scrollWidth-1;
+  };
+  row.scrollTo({left:offset,behavior:"instant"});
+  row.onscroll();
+  let dragged=false;
+  row.onpointerdown=e=>{
+    dragged=false;
+    if(e.pointerType!=="mouse"||e.button!==0)return;
+    const left=row.scrollLeft;
+    row.setPointerCapture(e.pointerId);
+    row.onpointermove=move=>{
+      const dx=e.clientX-move.clientX;
+      if(!dragged&&Math.abs(dx)<5)return;
+      dragged=true;
+      row.style.scrollSnapType="none";
+      row.scrollTo({left:left+dx,behavior:"instant"});
+    };
+  };
+  row.onlostpointercapture=()=>{
+    row.onpointermove=null;
+    row.style.scrollSnapType="";
+  };
+  row.onclick=e=>{if(dragged&&e.detail)e.stopPropagation()};
 }
 function forecast(){
   const {daily:d,current:c}=weather;
@@ -582,6 +670,253 @@ function renderCalendar(){
     Array.from({length},(_,i)=>`<span class="${!monthOffset&&i+1===now.getDate()?"today":""}">${i+1}</span>`).join("");
   updateWidget("calendar",`<div class="widget-head"><h2 class="widget-title">${icon("calendar")}${fmt(month,{month:"long",year:"numeric"})}</h2><div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}</div></div><div class="month">${days}</div>`);
 }
+const timerAlert=$("#timer-alert"), enableSound=$("#timer-enable");
+const timers=[null,null];
+let nextTimer, timerTick, audio, chime, ringing, ringTime, soundTest;
+const digits=n=>String(n).padStart(2,"0");
+const alarmDay=date=>date.toDateString()===new Date().toDateString()?"Today":"Tomorrow";
+function timerText(ms){
+  const seconds=Math.ceil(ms/1000);
+  return (seconds>=3600?Math.floor(seconds/3600)+":":"")+digits(Math.floor(seconds/60)%60)+":"+digits(seconds%60);
+}
+function prepareSound(){
+  if(!audio){
+    audio=new AudioContext();
+    audio.onstatechange=syncSound;
+    const rate=audio.sampleRate;
+    chime=audio.createBuffer(1,rate*3,rate);
+    const samples=chime.getChannelData(0);
+    for(const [note,hz] of [659,880,1109].entries()){
+      for(let i=0;i<rate;i++){
+        const t=i/rate;
+        samples[Math.round(note*.24*rate)+i]+=.28*Math.min(1,t*100)*Math.exp(-6*t)*Math.sin(2*Math.PI*hz*t);
+      }
+    }
+  }
+  if(audio.state!=="running")audio.resume().catch(syncSound);
+}
+function playChime(repeat,start=0){
+  const source=audio.createBufferSource();
+  source.buffer=chime;source.loop=repeat;
+  source.connect(audio.destination);
+  source.start(Math.max(0,start));
+  return source;
+}
+function syncSound(){
+  const ready=audio?.state==="running";
+  const target=nextTimer&&ready?audio.currentTime+(nextTimer.end-Date.now())/1000:null;
+  if(ringing&&(target===null||Math.abs(target-ringTime)>.25)){
+    ringing.stop();
+    ringing=null;
+  }
+  if(target!==null&&!ringing){
+    ringTime=target;
+    ringing=playChime(true,target);
+  }
+  enableSound.hidden=!nextTimer||ready||timerAlert.open;
+  if(timerAlert.open){
+    const number=timers.indexOf(nextTimer)+1;
+    const label=nextTimer.duration?"Timer "+number+" · "+timerText(nextTimer.duration):"Alarm "+number;
+    $("#timer-detail").textContent=ready?label:label+" · Sound unavailable on this screen";
+  }
+}
+enableSound.onclick=()=>{
+  try{prepareSound();syncSound()}catch{notify("Sound is unavailable on this screen")}
+};
+function addTimer({duration,end}){
+  const index=timers.indexOf(null);
+  if(index===-1)return;
+  timers[index]=duration?{duration,end:Date.now()+duration}:{end};
+  updateTimers();
+}
+function updateTimers(){
+  if(timers.some(Boolean))sessionStorage.setItem("homeboard-timer",JSON.stringify(timers));
+  else sessionStorage.removeItem("homeboard-timer");
+  const first=timers.filter(t=>t?.end).sort((a,b)=>a.end-b.end)[0];
+  if(first!==nextTimer){
+    ringing?.stop();
+    ringing=null;
+    nextTimer=first;
+  }
+  if(nextTimer){
+    try{prepareSound()}catch{notify("Sound is unavailable on this screen")}
+  }
+  renderTimer();
+  tickTimer();
+  syncSound();
+}
+function tickTimer(){
+  clearTimeout(timerTick);
+  if(!nextTimer)return;
+  const now=Date.now();
+  if(nextTimer.end<=now){
+    if(!timerAlert.open){
+      soundTest?.stop();
+      $("#timer-message").textContent=nextTimer.duration?"Time’s up":shortTime(new Date(nextTimer.end));
+      timerAlert.showModal();
+      syncSound();
+    }
+    return;
+  }
+  let delay=Math.min(nextTimer.end-now,timers.some(t=>t?.duration&&t.end)?1000:30000);
+  for(const face of $$("[data-timer-index]")){
+    const timer=timers[face.dataset.timerIndex];
+    if(!timer.end)continue;
+    if(timer.duration){
+      const left=timer.end-now,display=$("[role=timer]",face);
+      display.textContent=timerText(left);
+      display.classList.toggle("long",left>3599000);
+      $(".timer-progress",face).style.strokeDashoffset=100*(1-left/timer.duration);
+      delay=Math.min(delay,left%1000||1000);
+    }else $(".alarm-time span",face).textContent=alarmDay(new Date(timer.end));
+  }
+  timerTick=setTimeout(tickTimer,delay);
+}
+$("#timer-alert button").onclick=()=>timerAlert.close();
+timerAlert.onclose=()=>{
+  timers[timers.indexOf(nextTimer)]=null;
+  updateTimers();
+};
+function timerPresets(duration){
+  return `<div class="timer-presets">${[1,5,10,15,30].map(m=>
+    `<button type="button" data-minutes="${m}"${duration===m*60000?' aria-current="true"':""}>${m} min</button>`).join("")}</div>`;
+}
+function renderTimer(){
+  const manager=$(".timer-manager",panel);
+  if(!$("#timer")&&!manager)return;
+  const full=timers.every(Boolean),first=timers.find(Boolean);
+  const heading=full?["Timers","timer"]:first&&!first.duration?["Alarm","alarm"]:widgets.timer;
+  const faces=timers.map((timer,index)=>{
+    if(!timer)return "";
+    const label=(timer.duration?"Timer ":"Alarm ")+(index+1);
+    let body;
+    if(timer.duration){
+      const left=timer.remaining??Math.max(0,timer.end-Date.now());
+      const control=timer.remaining?btn("resumeTimer","play","Resume "+label):btn("pauseTimer","pause","Pause "+label);
+      body=`${control}<div class="timer-dial">
+        <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="93"/><circle class="timer-progress" cx="100" cy="100" r="93" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100*(1-left/timer.duration)}" transform="rotate(-90 100 100)"/></svg>
+        <div>${full?`<small>${label}</small>`:""}<b role="timer" class="${left>3599000?"long":""}">${timerText(left)}</b><span>${timer.remaining?"Paused":"Ends "+shortTime(new Date(timer.end))}</span></div>
+      </div>${btn("stopTimer","close","Stop "+label)}`;
+    }else{
+      const date=new Date(timer.end);
+      body=`<div class="alarm-time">${full?`<small>${label}</small>`:""}<b>${shortTime(date)}</b><span>${alarmDay(date)}</span>
+        ${full?btn("stopTimer","close","Cancel "+label):'<button data-act="stopTimer" class="secondary">Cancel alarm</button>'}</div>`;
+    }
+    return `<div class="timer-face" role="group" aria-label="${label}" data-timer-index="${index}">${body}</div>`;
+  }).join("");
+  const empty=`<div class="timer-face"><div class="timer-empty">${icon("timer")}Set timer or alarm</div></div>`;
+  const list=`<div class="timer-list${full?" paired":""}">${faces||empty}</div>`;
+  if(manager){
+    if(full)manager.innerHTML=list;
+    else {manager.remove();panel.close()}
+  }
+  const add=full?"":`<button data-act="timer" aria-label="${first?"Add":"Set"} timer or alarm" aria-haspopup="dialog" class="square colored">${icon("plus")}</button>`;
+  updateWidget("timer",`<div class="widget-head"><h2 class="widget-title">${icon(heading[1])}${heading[0]}</h2>${add}</div>${list}${full?"":timerPresets(first?.duration)}`);
+}
+
+function timerPopup(){
+  if(timers.every(Boolean)){
+    modal("Timers",'<div class="timer-manager"></div><p class="subtle">Stop one to add another.</p>');
+    return renderTimer();
+  }
+  let alarm=false,pm=false;
+  const unit=(label,value,max,min=0)=>`<div class="timer-unit">
+    ${btn("increase","up","Increase "+label,"step")}
+    <input inputmode="numeric" maxlength="2" autocomplete="off" aria-label="${label}" value="${digits(value)}" data-min="${min}" data-max="${max}">
+    <span>${label}</span>${btn("decrease","down","Decrease "+label,"step")}</div>`;
+  modal(timers.some(Boolean)?"Add timer or alarm":"Timer & alarm",`<div class="timer-modes">
+    <button id="mode-countdown">${icon("timer")}Countdown</button><button id="mode-alarm">${icon("alarm")}Alarm</button>
+    </div><form id="timer-form">
+    <div id="countdown-fields">
+      <div class="timer-units">${unit("Hours",0,99)}<b>:</b>${unit("Minutes",15,59)}<b>:</b>${unit("Seconds",0,59)}</div>
+      ${timerPresets()}
+    </div>
+    <div id="alarm-fields">
+      <div class="timer-units">${unit("Hours",7,12,1)}<b>:</b>${unit("Minutes",30,59)}
+        <div class="timer-period"><button type="button">AM</button><button type="button">PM</button></div>
+      </div>
+      <div class="alarm-preview" aria-live="polite">${icon("calendar")}<span></span></div>
+    </div>
+    <div class="timer-sound"><button type="button" class="text-btn" id="test-sound">${icon("speaker")}Test sound</button>
+      <span role="status">Keep Homeboard open on this screen.</span></div>
+    <button class="primary" type="submit"></button>
+    </form>`,"timer-setup");
+  const form=$("#timer-form"), submit=$("[type=submit]",form);
+  const countdown=$("#countdown-fields"),alarmFields=$("#alarm-fields");
+  const fields=$$("input",countdown),timeFields=$$("input",alarmFields);
+  const number=input=>clamp(Number(input.value),Number(input.dataset.min),Number(input.dataset.max));
+  function length(){
+    const [h,m,s]=fields.map(number);
+    return (h*3600+m*60+s)*1000;
+  }
+  function alarmTime(){
+    const [h,m]=timeFields.map(number);
+    const now=new Date(),date=new Date(now);
+    date.setHours(h%12+(pm?12:0),m,0,0);
+    if(date<=now)date.setDate(date.getDate()+1);
+    return date;
+  }
+  function preview(){
+    submit.disabled=!alarm&&!length();
+    if(alarm){
+      const date=alarmTime();
+      $(".alarm-preview span").textContent=alarmDay(date)+", "+fmt(date,{month:"long",day:"numeric"})+" at "+shortTime(date);
+      $$(".timer-period button").forEach((b,i)=>b.setAttribute("aria-pressed",!!i===pm));
+    }else{
+      $$("[data-minutes]",form).forEach(b=>b.setAttribute("aria-pressed",length()===Number(b.dataset.minutes)*60000));
+    }
+  }
+  function selectMode(isAlarm){
+    alarm=isAlarm;
+    countdown.hidden=alarm;
+    alarmFields.hidden=!alarm;
+    $("#mode-countdown").setAttribute("aria-pressed",!alarm);
+    $("#mode-alarm").setAttribute("aria-pressed",alarm);
+    submit.innerHTML=alarm?icon("alarm")+"Set alarm":icon("play")+"Start timer";
+    preview();
+  }
+  $("#mode-countdown").onclick=()=>selectMode(false);
+  $("#mode-alarm").onclick=()=>selectMode(true);
+  $$(".timer-period button").forEach((b,i)=>b.onclick=()=>{pm=!!i;preview()});
+  $$("[data-minutes]",form).forEach(b=>b.onclick=()=>{
+    fields.forEach((field,i)=>field.value=i===1?digits(b.dataset.minutes):"00");
+    preview();
+  });
+  for(const input of [...fields,...timeFields]){
+    const step=by=>{
+      const min=Number(input.dataset.min),max=Number(input.dataset.max),value=number(input)+by;
+      input.value=digits(value>max?min:value<min?max:value);
+      preview();
+    };
+    input.onfocus=()=>input.select();
+    input.onclick=()=>input.select();
+    input.oninput=()=>{input.value=input.value.replace(/\D/g,"");preview()};
+    input.onblur=()=>{input.value=digits(number(input))};
+    input.onkeydown=e=>{
+      if(e.key==="ArrowUp"||e.key==="ArrowDown"){e.preventDefault();step(e.key==="ArrowUp"?1:-1)}
+    };
+    $("[data-act=increase]",input.parentElement).onclick=()=>step(1);
+    $("[data-act=decrease]",input.parentElement).onclick=()=>step(-1);
+  }
+  $("#test-sound").onclick=()=>{
+    const status=$(".timer-sound span");
+    try{
+      prepareSound();
+      soundTest?.stop();
+      const test=soundTest=playChime(false);
+      status.textContent="Listen for three notes.";
+      test.onended=()=>{if(soundTest===test)status.textContent="Keep Homeboard open on this screen."};
+    }catch{status.textContent="Sound is unavailable on this screen."}
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(submit.disabled)return;
+    addTimer(alarm?{end:alarmTime().getTime()}:{duration:length()});
+    panel.close();
+  };
+  selectMode(alarm);
+}
+
 function errorView(key){
   updateWidget(key,titleBar(key)+`<div class="empty">${widgets[key][0]} unavailable<button class="text-btn" data-retry="${key}">Try again</button>${key==="weather"?'<button class="text-btn admin" data-act="location">Change city</button>':""}</div>`);
 }
@@ -628,11 +963,17 @@ const findSlot=(id,layout=draft)=>{
   const r=layout.rows.findIndex(row=>row.some(([key])=>key===id));
   return [r,layout.rows[r].findIndex(([key])=>key===id)];
 };
+function rowWidths(row){
+  const widths=row.map(([,w])=>w);
+  const space=12-widths.reduce((sum,w)=>sum+w,0);
+  if(space>.01)widths.push(space);
+  return widths;
+}
 function applySizes(){
   const layout=draft||state.layout;
   $$(".row",board).forEach((el,i)=>{
     el.style.flex=`${i===0?layout.split:100-layout.split} 1 0px`;
-    el.style.gridTemplateColumns=layout.rows[i].map(([,w])=>`minmax(0,${w}fr)`).join(" ");
+    el.style.gridTemplateColumns=rowWidths(layout.rows[i]).map(w=>`minmax(0,${w}fr)`).join(" ");
   });
 }
 function controls(){
@@ -690,7 +1031,7 @@ function renderBoard(){
   }).join("")}${draft&&rows.length===2&&!r?'<div class="divider row-split" tabindex="0" role="separator" aria-label="Resize row heights" aria-orientation="horizontal" data-cell="height"></div>':""}</section>`).join("");
   if(!view)applySizes();
   controls();
-  renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();
+  renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();renderTimer();
   if($("#radar"))renderRadar();
   if(draft){
     if($("#weather")&&!weather)loadWeather();
@@ -721,6 +1062,10 @@ function revise(change){
   if(JSON.stringify(before)!==JSON.stringify(draft))remember(before);
   renderBoard();
 }
+function distribute(row){
+  const spareThird=row.length===2&&row.every(([key])=>key==="timer"||key==="cameras");
+  row.forEach(cell=>cell[1]=spareThird?4:12/row.length);
+}
 function move(from,to,edge=""){
   if(from===to)return;
   const [ri,ci]=findSlot(from),[rj,cj]=findSlot(to);
@@ -729,7 +1074,7 @@ function move(from,to,edge=""){
     if(edge&&ri!==rj&&b.length<3){
       const [cell]=a.splice(ci,1);
       b.splice(cj+(edge==="after"?1:0),0,cell);
-      for(const row of [a,b])row.forEach(c=>c[1]=12/row.length);
+      distribute(a);distribute(b);
       draft.rows=draft.rows.filter(row=>row.length);
     }else{
       a[ci][0]=to;b[cj][0]=from;
@@ -742,18 +1087,18 @@ function toggleWidget(key){
   revise(()=>{
     if(present){
       const [r,i]=findSlot(key),row=draft.rows[r];
-      row.splice(i,1);row.forEach(c=>c[1]=12/row.length);
+      row.splice(i,1);distribute(row);
       if(!row.length)draft.rows.splice(r,1);
     }else{
       if(draft.rows.length===1&&draft.rows[0].length>=2)draft.rows.push([]);
       const row=draft.rows.reduce((a,b)=>a.length<b.length?a:b);
-      row.push([key,0]);row.forEach(c=>c[1]=12/row.length);
+      row.push([key,0]);distribute(row);
     }
   });
 }
 function chooser(){
   const active=draft.rows.flat().map(([id])=>id);
-  modal("Widgets",`<p class="subtle">Choose what appears on your home screen.</p><div class="catalog">${Object.entries(widgets).map(([key,[title,glyph,detail]])=>`<button data-toggle="${key}" aria-pressed="${active.includes(key)}" ${active.length===1&&active.includes(key)?"disabled":""}><span class="catalog-icon">${icon(glyph)}</span><span><b>${title}</b><small>${detail}</small></span><span class="switch"></span></button>`).join("")}</div><div class="form-actions"><button data-act="close" class="primary">Done</button></div>`);
+  modal("Widgets",`<p class="subtle">Choose up to six widgets for your home screen.</p><div class="catalog">${Object.entries(widgets).map(([key,[title,glyph,detail]])=>`<button data-toggle="${key}" aria-pressed="${active.includes(key)}" ${(active.includes(key)?active.length===1:active.length>=6)?"disabled":""}><span class="catalog-icon">${icon(glyph)}</span><span><b>${title}</b><small>${detail}</small></span><span class="switch"></span></button>`).join("")}</div><div class="form-actions"><button data-act="close" class="primary">Done</button></div>`);
 }
 function resize(cell,from,dx,dy){
   if(cell==="height"){
@@ -762,7 +1107,7 @@ function resize(cell,from,dx,dy){
   }else{
     const [r,i]=cell.split(",").map(Number);
     const row=from.rows[r],total=row[i][1]+row[i+1][1];
-    const w=board.clientWidth-(row.length-1)*parseFloat(getComputedStyle(board).gap);
+    const w=board.clientWidth-(rowWidths(row).length-1)*parseFloat(getComputedStyle(board).gap);
     const min=Math.min(total/2,Math.max(3,Math.min(4,12*285/w)));
     const size=Number(clamp(row[i][1]+dx*12/w,min,total-min).toFixed(3));
     draft.rows[r][i][1]=size;draft.rows[r][i+1][1]=+(total-size).toFixed(3);
@@ -825,7 +1170,7 @@ board.addEventListener("pointerup",e=>finishAction(e));
 board.addEventListener("pointercancel",e=>finishAction(e,true));
 board.addEventListener("lostpointercapture",e=>finishAction(e,true));
 document.addEventListener("keydown",e=>{
-  if(!draft||panel.open||action)return;
+  if(!draft||panel.open||timerAlert.open||action)return;
   if(e.key==="Escape"){
     if(picked){picked=null;controls()}else endEdit();
   }else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z"){
@@ -856,6 +1201,16 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("button");
   if(!b||b.disabled||ignoreClick||!state)return;
   const d=b.dataset;
+  if(d.page==="timer"||d.act==="timer")return timerPopup();
+  if(d.minutes&&b.closest("#timer"))return addTimer({duration:Number(d.minutes)*60000});
+  const face=b.closest("[data-timer-index]");
+  if(face){
+    const index=face.dataset.timerIndex,timer=timers[index];
+    if(d.act==="stopTimer")timers[index]=null;
+    if(d.act==="pauseTimer")timers[index]={duration:timer.duration,remaining:Math.max(1,timer.end-Date.now())};
+    if(d.act==="resumeTimer")timers[index]={duration:timer.duration,end:Date.now()+timer.remaining};
+    return updateTimers();
+  }
   if(d.page)return openPage(d.page);
   if(d.pick){
     if(picked&&picked!==d.pick)move(picked,d.pick);
@@ -878,6 +1233,11 @@ document.addEventListener("click",async e=>{
       try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen()}
       catch{notify("Use your browser’s full-screen control")}break;
     case "forecast":forecast();break;
+    case "earlierHours":case "laterHours":{
+      const row=$(".hourly");
+      row.scrollBy(d.act==="laterHours"?row.clientWidth:-row.clientWidth,0);
+      break;
+    }
     case "location":choosePlace();break;
     case "map":
       modal("Radar · "+state.place.name,radarView(true),"wide large-radar");
@@ -931,9 +1291,22 @@ setInterval(()=>{if(!document.hidden&&!draft&&$("#cameras")&&!viewing)loadBlink(
 document.addEventListener("fullscreenchange",appearance);
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden){stopRadar();stopVideo();return}
+  if(nextTimer&&!timerAlert.open){tickTimer();syncSound()}
   clock();sync();if(state&&!draft){refresh();loadBlink()}
 });
+const savedTimer=sessionStorage.getItem("homeboard-timer");
+if(savedTimer){
+  let saved;
+  try{saved=JSON.parse(savedTimer)}catch{sessionStorage.removeItem("homeboard-timer")}
+  const entries=Array.isArray(saved)?saved:[saved];
+  timers.forEach((_,i)=>{
+    const item=entries[i];
+    if(Number.isFinite(item?.end)||Number.isFinite(item?.remaining))timers[i]=item;
+  });
+  updateTimers();
+}
 setInterval(clock,10000);
+setInterval(renderRain,60000);
 setInterval(sync,5000);
 setInterval(()=>{if(state&&!draft&&!document.hidden){refresh();renderCalendar()}},5*60*1000);
 
