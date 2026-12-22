@@ -1,5 +1,6 @@
 import json
 import re
+import socket
 import threading
 import time
 from email.utils import parsedate_to_datetime
@@ -15,6 +16,7 @@ import sonos
 
 file = Path("/data/home.json")
 state_lock = threading.Lock()
+browser_lock = threading.Lock()
 initial = {
     "revision": 0,
     "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4], ["upcoming", 4]]], "split": 50},
@@ -154,6 +156,48 @@ def add_text_notes(pending):
         return remaining
 
 
+def adb(*services):
+    with (socket.create_connection(("host.docker.internal", 5037), timeout=7) as connection,
+          connection.makefile("rb") as response):
+        for service in services:
+            connection.sendall(f"{len(service):04x}{service}".encode("ascii"))
+            if response.read(4) != b"OKAY":
+                raise OSError("Android connection unavailable")
+        if services == ("host:devices-l",):
+            return response.read(int(response.read(4), 16)).decode()
+        return response.read(2000000)
+
+
+def open_browser_settings(button_id):
+    frames = re.findall(r"^\S+\s+device .*\bmodel:rk3562_15_inch\b.*\btransport_id:(\d+)", adb("host:devices-l"), re.M)
+    if len(frames) != 1:
+        return False
+    transport = "host:transport-id:" + frames[0]
+    focused = ("dumpsys window | grep mCurrentFocus | "
+               "grep -F ' de.ozerov.fully/de.ozerov.fully.FullyActivity}' >/dev/null && ")
+
+    def screen(action=""):
+        xml = adb(transport, "exec:" + focused + action + "uiautomator dump /dev/tty")
+        return ElementTree.fromstring(xml[xml.index(b"<hierarchy"):xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
+
+    def center(node):
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
+        return (left + right) // 2, (top + bottom) // 2
+
+    page = screen()
+    view = page.find(".//node[@package='de.ozerov.fully'][@class='android.webkit.WebView']")
+    if view is None or view.find(f".//node[@resource-id='{button_id}'][@class='android.widget.Button']") is None:
+        return False
+    x, y = center(view)
+    menu = screen(f"input swipe 1 {y} {x} {y} 350 && ")
+    settings = menu.find(".//node[@resource-id='de.ozerov.fully:id/drawerPane']"
+                         "//node[@resource-id='de.ozerov.fully:id/title'][@text='Settings']")
+    if settings is None:
+        return False
+    x, y = center(settings)
+    return adb(transport, f"exec:{focused}input tap {x} {y} && echo ok").strip() == b"ok"
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args):
         super().__init__(*args, directory="public")
@@ -261,6 +305,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
+        browser = self.path == "/api/browser-settings"
         event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
         setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
         if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"] or
@@ -268,7 +313,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply({"error": "Submit this form from Homeboard."}, 403)
         if setup and not self.calendar_admin():
             return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
-        if not (event or setup or self.path.startswith(("/api/blink/", "/api/music/"))):
+        if not (browser or event or setup or self.path.startswith(("/api/blink/", "/api/music/"))):
             return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -279,6 +324,22 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError()
         except ValueError:
             return self.reply({"error": "Invalid Homeboard request."}, 400)
+        if browser:
+            button_id = body.get("id")
+            if self.server.server_port != 8787 or not isinstance(button_id, str) or not re.fullmatch(
+                    r"browser-settings-\d{1,10}-\d{1,10}-\d{1,10}", button_id):
+                return self.reply({"error": "Use the button on the Skylight."}, 403)
+            if not browser_lock.acquire(blocking=False):
+                return self.reply({"error": "Already opening settings."}, 409)
+            try:
+                opened = open_browser_settings(button_id)
+            except (OSError, ValueError, ElementTree.ParseError):
+                opened = False
+            finally:
+                browser_lock.release()
+            if opened:
+                return self.reply({"opened": True})
+            return self.reply({"error": "Could not open Fully Kiosk settings."}, 503)
         if event or setup:
             try:
                 if self.path == "/api/calendar/google":
