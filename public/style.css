@@ -62,8 +62,8 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 .night .weather-sky[data-sky=cloudy]{background:linear-gradient(165deg,#0b1428,#1e3453 41%,#5e7690 66%,#152c46)}
 .night .weather-sky[data-sky=precipitation]{background:linear-gradient(165deg,#080e1c,#152133 41%,#3b506b 66%,#0c1b30)}
 .weather-sky::before,.weather-sky::after{content:"";position:absolute;inset:0}
-.weather-sky::before{top:auto;bottom:13%;height:120%;background:url(/coast.png) center bottom / 100% 100% no-repeat;mask-image:linear-gradient(transparent 38%,#000 78%,#000 86%,transparent);mix-blend-mode:luminosity;opacity:.53}
-.night .weather-sky::before{opacity:.32}
+.weather-sky::before{top:auto;bottom:10%;height:144%;background:url(/coast.png) right bottom / max(130%,470px) 100% no-repeat;mask-image:linear-gradient(transparent 44%,#0003 64%,#000 70%,#000 81%,transparent 95%);filter:brightness(.56) contrast(7);mix-blend-mode:luminosity;opacity:.8}
+.night .weather-sky::before{opacity:.65}
 .weather-sky:not([data-sky=clear])::after{bottom:34%;background:url(/clouds.jpg) center / 100% 100% no-repeat;mask-image:linear-gradient(#000 58%,transparent 97%);mix-blend-mode:soft-light}
 .weather-sky[data-sky=partly]::after{opacity:.58}
 .night .weather-sky[data-sky=clear]::after{background:radial-gradient(circle at 47% 13%,#fff5 0 .7px,transparent 1.5px) 0 0/113px 129px,radial-gradient(circle at 30% 43%,#fff5 0 .6px,transparent 1px) 0 0/79px 91px;mask-image:linear-gradient(black,transparent 61%)}
@@ -107,7 +107,7 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 .hour small{height:1.05em;font-size:clamp(12px,min(3cqw,3.9cqh),30px);font-weight:650;color:#a8e9ff}
 .hourly:has(small:not(:empty)) .hour{gap:clamp(2px,.65cqh,8px)}
 .hourly:not(:has(small:not(:empty))) small{display:none}
-@container (max-height:265px){.hour-row{height:39%;min-height:77px}.weather-scene{padding-top:4cqh}.hour svg{width:23px}.hour span{font-size:13px}.hour strong{font-size:16px}}
+@container (max-height:265px){.weather-sky::before{height:132%;bottom:max(10%,77px - 29cqh)}.hour-row{height:39%;min-height:77px}.weather-scene{padding-top:4cqh}.hour svg{width:23px}.hour span{font-size:13px}.hour strong{font-size:16px}}
 @container (max-width:275px){.hour-row .hour{flex-basis:33.3333%}.weather-scene{padding-inline:4cqw}.condition{font-size:13px}.highlow{font-size:12px}}
 @container (max-aspect-ratio:4/5){
   .weather-scene{flex-direction:column;align-items:center;justify-content:flex-start;padding-top:5cqh;gap:1cqh;text-align:center}
@@ -119,7 +119,7 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
   .condition{margin:0;font-size:min(6.6cqw,4.8cqh)}
   .highlow{grid-column:1/-1;font-size:min(5.5cqw,4.4cqh)}
   #weather-sun{font-size:min(4.8cqw,3.6cqh)}
-  .weather-sky::before{height:85%;background-size:auto 100%;background-position:82% bottom}
+  .weather-sky::before{height:100%;background-size:min(150cqh,400%) 100%;background-position:82% bottom}
   .hour-row{height:clamp(96px,42cqw,29%)}
 }
 @media (prefers-reduced-transparency:reduce){.hour-row{background:#203d5a}}
