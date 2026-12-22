@@ -11,6 +11,7 @@ from xml.etree import ElementTree
 
 import blink_cameras
 import household_calendar
+import sonos
 
 file = Path("/data/home.json")
 state_lock = threading.Lock()
@@ -113,12 +114,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://ichef.bbci.co.uk; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://ichef.bbci.co.uk https://i.scdn.co https://mosaic.scdn.co https://*.spotifycdn.com https://api.somafm.com https://somafm.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.send_header("Cache-Control", "private, max-age=86400" if self.path.endswith(".png") and not self.path.startswith("/api/") else "no-store")
         super().end_headers()
 
     def log_request(self, code="-", size="-"):
-        if not self.path.startswith(("/api/blink/", "/api/calendar", "/?")):
+        if not self.path.startswith(("/api/blink/", "/api/music/", "/api/calendar", "/callback", "/?")):
             super().log_request(code, size)
 
     def reply(self, data, status=200, cookie=None):
@@ -139,9 +140,15 @@ class Handler(SimpleHTTPRequestHandler):
             r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", self.headers["Host"])
 
     def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path == "/api/music/callback":
+            return sonos.callback(self, parse_qs(url.query))
         if not self.valid_host():
             return self.send_error(403)
-        url = urlsplit(self.path)
+        if url.path == "/callback":
+            return sonos.spotify_callback(self, parse_qs(url.query))
+        if url.path.startswith("/api/music/"):
+            return sonos.dispatch(self, url.path.removeprefix("/api/music/"))
         args = parse_qs(url.query)
         if url.path == "/api/calendar/upcoming":
             return self.reply(household_calendar.calendar_data(None))
@@ -189,6 +196,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "current": "temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m",
                     "daily": "temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max,sunrise,sunset",
                     "hourly": "temperature_2m,weather_code,is_day,precipitation_probability",
+                    "minutely_15": "rain,showers", "forecast_minutely_15": 7,
                     "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": 7})
                 return self.reply(fetch("https://api.open-meteo.com/v1/forecast?" + query, 600))
             if url.path == "/api/news":
@@ -212,7 +220,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply({"error": "Submit this form from Homeboard."}, 403)
         if setup and not self.calendar_admin():
             return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
-        if not (event or setup or self.path.startswith("/api/blink/")):
+        if not (event or setup or self.path.startswith(("/api/blink/", "/api/music/"))):
             return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -222,7 +230,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError()
         except ValueError:
-            return self.reply({"error": "Invalid request."}, 400)
+            return self.reply({"error": "Invalid Homeboard request."}, 400)
         if event or setup:
             try:
                 if self.path == "/api/calendar/google":
@@ -244,6 +252,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if event:
                     return self.reply({"error": "Google Calendar could not confirm the change. Try again."}, 502)
                 return self.reply({"error": "Could not save calendar data on the host Mac."}, 500)
+        if self.path.startswith("/api/music/"):
+            return sonos.dispatch(self, self.path.removeprefix("/api/music/"), body)
         blink_cameras.dispatch(self, self.path, body)
 
     def do_PUT(self):
