@@ -143,7 +143,7 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError:
                 return self.reply({"error": "Choose a valid calendar month."}, 400)
             return self.reply(data)
-        if url.path in ("/api/calendar/setup", "/calendar-setup") or (url.path == "/" and "state" in args):
+        if url.path in ("/api/calendar/setup", "/calendar-setup", "/calendar-members") or (url.path == "/" and "state" in args):
             if not self.calendar_admin():
                 return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
             if url.path == "/api/calendar/setup":
@@ -197,7 +197,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        calendar = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/review")
+        calendar = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
         if (not self.valid_host() or not (self.calendar_admin() if calendar else self.path.startswith("/api/blink/")) or
                 self.headers.get("Origin") != "http://" + self.headers["Host"] or
                 self.headers.get_content_type() != "application/json"):
@@ -218,6 +218,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply({"url": household_calendar.login(body.get("installed"), self.headers["Host"])})
                 if self.path == "/api/calendar/twilio":
                     household_calendar.configure_sms(body)
+                elif self.path == "/api/calendar/members":
+                    household_calendar.configure_members(body)
                 else:
                     household_calendar.resolve(body)
                 return self.reply({"saved": True})

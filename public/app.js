@@ -17,6 +17,7 @@ const pages={
   cameras:["Cameras","camera"],notes:widgets.notes,news:["News","news"],settings:["Settings","gear"]
 };
 const paths = {
+  people:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 4 5v1"/>',
   menu:'<path d="M3 5.5h18M3 12h18M3 18.5h18"/>',
   home:'<path d="m2.5 10.5 8.2-7.1a2 2 0 0 1 2.6 0l8.2 7.1M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9"/>',
   gear:'<path d="M10 2h4l.6 2.7 2 .9 2.4-1.3 2.7 3-1.5 2.3.6 2 2.2 1-.9 3.9-2.7.1-1.4 1.7.4 2.5-3.6 1.7-1.7-2h-2.2l-1.7 2-3.6-1.7.4-2.5-1.4-1.7-2.7-.1L1 12.6l2.2-1 .6-2-1.5-2.3 2.7-3 2.4 1.3 2-.9Z"/><circle cx="12" cy="12" r="3.5"/>',
@@ -575,6 +576,11 @@ async function showCamera(id){
 }
 const householdDate = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"});
 const calendarAdmin = onMac&&!screenOnly;
+const eventColors = {
+  1:["Lavender","#7986cb"],2:["Sage","#33b679"],3:["Grape","#8e24aa"],4:["Flamingo","#e67c73"],
+  5:["Banana","#f6bf26"],6:["Tangerine","#f4511e"],7:["Peacock","#039be5"],8:["Graphite","#616161"],
+  9:["Blueberry","#3f51b5"],10:["Basil","#0b8043"],11:["Tomato","#d50000"]
+};
 let calendarData, calendarRequest=0;
 function calendarMonth(){
   const today=householdDate.format(new Date());
@@ -584,6 +590,12 @@ function calendarMonth(){
 }
 function eventTime(entry){
   return entry.time?shortTime(new Date("2000-01-01T"+entry.time)):"All day";
+}
+function memberTag(item,compact=false){
+  if(!item.member)return "";
+  const {name,color}=item.member;
+  const label=compact?name.split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("").toUpperCase():name;
+  return `<i class="member-tag" style="--member:${eventColors[color][1]}" title="${safe(name)}">${safe(label)}</i>`;
 }
 function renderCalendar(){
   if(!$("#calendar"))return;
@@ -597,9 +609,12 @@ function renderCalendar(){
     Array.from({length},(_,i)=>{
       const day=month+"-"+String(i+1).padStart(2,"0"), list=events.filter(item=>item.day===day);
       const label=fmt(new Date(day+"T12:00"),{dateStyle:"full"})+(list.length?`, ${list.length} event${list.length===1?"":"s"}`:"");
-      const chips=list.slice(0,2).map(item=>`<small>${item.time?safe(eventTime(item))+" · ":""}${safe(item.title)}</small>`).join("");
-      return `<button class="cal-day${list.length?" has-event":""}" data-day="${day}" aria-label="${safe(label)}" ${day===today?'aria-current="date"':""}>
-        <span>${i+1}</span>${chips}${list.length>1?`<em data-more="${list.length>2?"+"+(list.length-2):""}">+${list.length-1}</em>`:""}</button>`;
+      const names=[...new Set(list.map(item=>item.member?.name).filter(Boolean))];
+      const dots=[...new Set(list.map(item=>item.member?.color))].slice(0,3).map(color=>
+        `<i style="background:${color?eventColors[color][1]:"var(--accent)"}"></i>`).join("");
+      const chips=list.slice(0,2).map(item=>`<small ${item.member?`style="--member:${eventColors[item.member.color][1]}"`:""}>${memberTag(item,true)}${item.time?safe(eventTime(item))+" · ":""}${safe(item.title)}</small>`).join("");
+      return `<button class="cal-day" data-day="${day}" aria-label="${safe([label,...names].join(", "))}" ${day===today?'aria-current="date"':""}>
+        <span>${i+1}${dots?`<i class="day-dots">${dots}</i>`:""}</span>${chips}${list.length>1?`<em data-more="${list.length>2?"+"+(list.length-2):""}">+${list.length-1}</em>`:""}</button>`;
     }).join("");
   const next=events.find(item=>item.day>=today)||events[0];
   const status=data?.error||(data?.waiting?`${data.waiting} waiting to sync`:"");
@@ -607,7 +622,7 @@ function renderCalendar(){
   const setup=calendarAdmin&&full?btn("calendarSetup","gear","Calendar settings"):"";
   const notice=calendarAdmin&&data&&!data.connected&&full?'<button data-act="calendarSetup" class="text-btn">Connect Google Calendar and Twilio</button>':"";
   const foot=status||review||notice?`<div class="calendar-info" role="status">${review}${status?`<span>${safe(status)}</span>`:notice}</div>`:
-    next?`<button class="cal-next" data-day="${next.day}"><strong>${next.day===today?"Today":fmt(new Date(next.day+"T12:00"),{month:"short",day:"numeric"})}</strong><span>${safe(next.title)}</span><time>${eventTime(next)}</time></button>`:"";
+    next?`<button class="cal-next" data-day="${next.day}"><strong>${next.day===today?"Today":fmt(new Date(next.day+"T12:00"),{month:"short",day:"numeric"})}</strong>${memberTag(next,true)}<span>${safe(next.title)}</span><time>${eventTime(next)}</time></button>`:"";
   updateWidget("calendar",`<div class="widget-head"><h2 class="widget-title">${icon("calendar")}${fmt(first,{month:"long",year:"numeric"})}</h2>
     <div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}${setup}</div></div>
     <div class="month${full&&data?.connected?" with-entries":""}">${days}</div>${foot}`);
@@ -629,7 +644,7 @@ async function loadCalendar(){
 function showDay(day){
   const list=calendarData?.month===day.slice(0,7)?calendarData.events?.filter(entry=>entry.day===day):null;
   const title=fmt(new Date(day+"T12:00"),{weekday:"long",month:"long",day:"numeric",year:"numeric"});
-  const content=list?.length?list.map(entry=>`<div class="agenda-item"><time>${eventTime(entry)}</time><span>${safe(entry.title)}</span></div>`).join(""):
+  const content=list?.length?list.map(entry=>`<div class="agenda-item"><time>${eventTime(entry)}</time><span>${memberTag(entry)}${safe(entry.title)}</span></div>`).join(""):
     `<p class="subtle">${safe(calendarData?.error||(!list?"Loading calendar…":"No events on this day."))}</p>`;
   modal(title,`<div data-agenda="${day}">${content}</div>`);
 }
@@ -639,13 +654,13 @@ function calendarPost(route,body){
 function showReviews(){
   const reviews=calendarData.reviews;
   modal("Check dates",`<p class="subtle">${calendarAdmin?"Choose a date and optional time for each note.":"Open Calendar on the host Mac to set these dates."}</p>`+
-    reviews.map(item=>`<div class="review-item"><span><b>${safe(item.review)}</b><small>Received ${safe(item.received)}</small></span>
+    reviews.map(item=>`<div class="review-item"><span>${memberTag(item)}<b>${safe(item.review)}</b><small>Received ${safe(item.received)}</small></span>
       ${calendarAdmin?`<button class="text-btn" data-review="${item.id}">Set date</button>`:""}</div>`).join(""));
 }
 function reviewNote(id){
   const item=calendarData.reviews.find(entry=>entry.id===id);
   if(!item||!calendarAdmin)return;
-  modal("Set event date",`<form id="review-form">
+  modal("Set event date",`<form id="review-form">${memberTag(item)}
     <label class="field">Title<input required name="title" maxlength="1600" value="${safe(item.review)}"></label>
     <label class="field">Date<input required name="date" type="date"></label>
     <label class="field">Time · Eastern, leave blank for all day<input name="time" type="time"></label>
@@ -662,6 +677,52 @@ function reviewNote(id){
     }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
   };
 }
+async function calendarMembers(){
+  if(!calendarAdmin)return;
+  let config;
+  try{config=await request("calendar/setup")}catch(error){notify(error.message);return}
+  modal("Calendar members",`<form id="member-form" autocomplete="off">
+    <p class="subtle">Only saved members can add events by text. Names and colors apply to new messages. Phone numbers are hidden on the calendar.</p>
+    <div id="members"></div>
+    <button type="button" class="text-btn" id="add-member">${icon("plus")}Add member</button>
+    <p class="form-error" role="alert"></p>
+    <div class="form-actions"><button type="button" class="quiet" data-act="close">Cancel</button><button class="primary">Save members</button></div>
+  </form>`,"member-settings");
+  const form=$("#member-form"), list=$("#members");
+  let sequence=0;
+  function addMember(person={}){
+    const id=++sequence;
+    const used=$$("input:checked",list).map(input=>input.value);
+    const color=person.color||Object.keys(eventColors).find(key=>!used.includes(key))||"1";
+    list.insertAdjacentHTML("beforeend",`<fieldset class="member-row" aria-label="Calendar member ${id}">
+      <label class="field">Display name<input name="name" required maxlength="40" value="${safe(person.name)}" placeholder="Name on calendar"></label>
+      <label class="field">Mobile number<input name="number" type="tel" required value="${safe(person.number)}" placeholder="(555) 010-0101"></label>
+      ${btn("removeMember","trash","Remove member","square soft")}
+      <div class="member-colors" role="radiogroup" aria-label="Calendar color">
+        ${Object.entries(eventColors).map(([key,[label,hex]])=>`<label title="${label}" style="--member:${hex}">
+          <input type="radio" name="color-${id}" value="${key}" aria-label="${label}" ${key===color?"checked":""}>${icon("check")}</label>`).join("")}
+        <output>${eventColors[color][0]}</output>
+      </div>
+    </fieldset>`);
+    const row=list.lastElementChild;
+    row.onchange=e=>{if(e.target.type==="radio")$("output",row).textContent=eventColors[e.target.value][0]};
+    $("button",row).onclick=()=>{row.remove();$("#add-member").focus()};
+  }
+  config.members.forEach(addMember);
+  if(!config.members.length)addMember();
+  $("#add-member").onclick=()=>{addMember();$("input",list.lastElementChild).focus()};
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const members=$$(".member-row",list).map(row=>({name:$("[name=name]",row).value,
+      number:$("[name=number]",row).value,color:$("input:checked",row).value}));
+    e.submitter.disabled=true;
+    try{
+      await calendarPost("members",{members});
+      if(form.isConnected)panel.close();
+      notify(members.length?"Calendar members saved":"No numbers can post to the calendar");
+    }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
+  };
+}
 async function calendarSetup(result){
   if(!calendarAdmin)return;
   let config;
@@ -673,7 +734,7 @@ async function calendarSetup(result){
     <form id="google-form">
       <h3>Google Calendar</h3>
       <p>${config.connected?`Household is connected. In <a href="https://calendar.google.com/calendar/u/0/r/settings" target="_blank" rel="noopener">Google Calendar settings</a>, share Household with family members and allow them to edit events.`:
-        `Enable the <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Calendar API</a> and create a <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Desktop app OAuth client</a>. Sign in to create a separate Household calendar. Homeboard only requests access to calendars it creates.`}</p>
+        `Enable the <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Calendar API</a> and create a <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Desktop app OAuth client</a>. The Google account you sign in with will own a new calendar called Household. Homeboard only requests access to calendars it creates.`}</p>
       <details ${config.connected?"":"open"}><summary>${config.connected?"Reconnect Google":"Connect the calendar owner"}</summary>
       <p>For ongoing access, use an In production OAuth app. Google expires Calendar access after seven days for external apps in Testing.</p>
       <label class="field">Desktop app JSON<input name="client" type="file" accept=".json,application/json" required></label>
@@ -682,8 +743,8 @@ async function calendarSetup(result){
     <form id="sms-form" autocomplete="off">
       <h3>Twilio texts</h3>
       <p>In <a href="https://console.twilio.com/" target="_blank" rel="noopener">Twilio</a>, add your number to a Messaging Service and choose “Receive the message”. Grant the restricted key only <code>twilio/messaging/messages/list</code>.</p>
+      <p>${config.members.length?`${config.members.length} approved mobile number${config.members.length===1?"":"s"}.`:"No numbers approved yet."} Manage names, numbers and colors in <a href="/calendar-members">Calendar members</a>.</p>
       <label class="field">Twilio number<input required name="number" type="tel" placeholder="+1 555 010 0100" value="${safe(config.number)}"></label>
-      <label class="field">Approved household numbers · one per line<textarea required name="senders" rows="2" placeholder="+1 555 010 0101">${safe(config.senders.join("\n"))}</textarea></label>
       <label class="field">Account SID<input required name="account" placeholder="AC…" value="${safe(config.account)}"></label>
       <label class="field">Restricted key SID<input required name="key" placeholder="SK…" value="${safe(config.key)}"></label>
       <label class="field">Key secret<input type="password" autocomplete="new-password" name="secret" ${config.key?'placeholder="Leave blank to keep the saved key"':"required"}></label>
@@ -711,7 +772,7 @@ async function calendarSetup(result){
     try{
       await calendarPost("twilio",Object.fromEntries(new FormData(form)));
       if(form.isConnected)panel.close();
-      notify(config.connected?"Twilio connected. Ready for new texts.":"Twilio saved. Connect Google to sync events.");loadCalendar();
+      notify(!config.members.length?"Twilio saved. Add calendar members to allow texts.":config.connected?"Twilio connected. Ready for new texts.":"Twilio saved. Connect Google to sync events.");loadCalendar();
     }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
   };
 }
@@ -790,6 +851,7 @@ function renderSettings(){
       <button data-act="location">${icon("location")}Weather location<small>${safe(state.place.name)}</small>${icon("next")}</button>
       <div>${icon("news")}News topic${topicSelector()}</div>
       ${onMac?`<a href="/calendar-setup">${icon("calendar")}Household calendar${icon("next")}</a>`:""}
+      ${onMac?`<button data-act="calendarMembers">${icon("people")}Calendar members${icon("next")}</button>`:""}
       ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
     </section>`}
   </div>`;
@@ -1016,6 +1078,7 @@ document.addEventListener("click",async e=>{
     case "stopVideo":stopVideo();break;
     case "blinkRetry":loadBlink();break;
     case "calendarSetup":calendarSetup();break;
+    case "calendarMembers":calendarMembers();break;
     case "reviews":showReviews();break;
     case "next":case "prev":case "today":monthOffset=d.act==="today"?0:monthOffset+(d.act==="next"?1:-1);renderCalendar();loadCalendar();break;
     case "edit":startEdit();break;
@@ -1049,10 +1112,15 @@ async function sync(){
     if(!state)board.innerHTML='<div class="empty">Waiting for Homeboard…</div>';
   }
 }
-const openingSetup=location.pathname==="/calendar-setup";
+const openingSetup=location.pathname==="/calendar-setup", openingMembers=location.pathname==="/calendar-members";
+if(openingMembers)board.dataset.view="settings";
 if(openingSetup||location.hash==="#calendar")board.dataset.view="calendar";
 clock();appearance();sync().then(()=>{
   loadBlink();
+  if(openingMembers){
+    history.replaceState(null,"","/");
+    calendarMembers();
+  }
   if(openingSetup){
     const result=new URLSearchParams(location.search).get("google");
     history.replaceState(null,"","/#calendar");
