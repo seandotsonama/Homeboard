@@ -80,6 +80,8 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 #frame-volume output{min-width:3em;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
 #frame-volume input[hidden]+output{margin-left:auto}
 #settings select{width:auto;height:44px}
+#sleep{margin-top:1em}
+#sleep input{margin-left:auto;min-height:46px;min-width:0;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:.45em .7em;font-variant-numeric:tabular-nums;cursor:pointer}
 #settings :is(a,button):hover{color:var(--accent)}
 @media (max-width:540px){
   #settings [data-act=calendarMembers]{display:grid;grid-template-columns:auto 1fr auto;row-gap:.12em}
