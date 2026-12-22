@@ -191,13 +191,17 @@ month_names = {name.lower(): i for names in (calendar.month_name, calendar.month
                for i, name in enumerate(names) if name}
 date_pattern = re.compile(
     r"\b(today|day after tomorrow|tomorrow|tonight|(?:(?:next|this) )?(?:" + "|".join(weekdays) +
-    r")|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/\d{4})?|(?:" + "|".join(month_names) +
-    r")\.? +\d{1,2}(?:st|nd|rd|th)?(?:,? +\d{4})?)\b", re.I)
-time_pattern = re.compile(r"\b(?:at +)?(noon|midnight|\d{1,2}(?::\d\d)? *[ap]\.?m\.?|\d{1,2}:\d\d)\b", re.I)
+    r")|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/\d{4})?|(?P<month>" + "|".join(month_names) +
+    r")\.? +\d{1,2}(?:st|nd|rd|th)?(?: *(?:[-–—]|to|through) *(?:(?P=month)\.? +)?(?P<last>\d{1,2})(?:st|nd|rd|th)?"
+    r"(?!:| *[ap]\.?m\b| *[-–—]))?(?:,? +\d{4})?)\b(?: (?:morning|afternoon|evening|night)\b)?", re.I)
+clock_text = r"(?:noon|midnight|\d{1,2}(?::\d\d)?(?: *[ap]\.?m\.?)?)"
+time_pattern = re.compile(
+    rf"(?<![\w:/–—-])(?:(?P<prefix>starting(?: at)?|starts? at|at|from|@) *)?(?P<start>{clock_text})"
+    rf"(?: *(?:[-–—]|to|until) *(?P<end>{clock_text}))?(?![\w:/–—-])", re.I)
 duration_pattern = re.compile(r"\b(?:for )?(one|two|\d{1,4}(?:\.\d+)?) *(hours?|hrs?|h|minutes?|mins?)\b", re.I)
 unclear = re.compile(r"\b(?:yesterday|weekends?|weeks?|months?|years?|someday|sometime|later|soon|"
-                     r"morning|afternoon|evening|night|daily|weekly|monthly|every|next|this|"
-                     r"at +\d+|in +\d+|\d+(?:st|nd|rd|th)|"
+                     r"daily|weekly|monthly|every|next|this|"
+                     r"at +\d+|in +\d+|or +\d+|\d+(?:st|nd|rd|th)|"
                      + "|".join(month_names) + r")\b|\d[/-]\d|\d:\d|\?", re.I)
 
 
@@ -225,9 +229,22 @@ def event(title, day, clock=None, *, minutes=60, end_day=None, end_clock=None):
             "end": {"dateTime": end.isoformat(), "timeZone": zone.key}}
 
 
+def clock_options(value):
+    value = value.lower().replace(" ", "").replace(".", "")
+    if value in ("noon", "midnight"):
+        return (720,) if value == "noon" else (0,)
+    marked = value.endswith("m")
+    fmt = ("%I" if marked else "%H") + (":%M" if ":" in value else "") + ("%p" if marked else "")
+    clock = datetime.strptime(value, fmt)
+    minutes = clock.hour * 60 + clock.minute
+    if marked or not 1 <= clock.hour <= 12 or (value.startswith("0") and ":" in value):
+        return (minutes,)
+    return minutes % 720, minutes % 720 + 720
+
+
 def parse_note(text, today):
     text = " ".join(text.split())
-    if re.search(r"\d{1,2}/\d{1,2}/\d{2}\b|(?<!-)\b\d{1,2}\s*(?:to|[-–])\s*\d{1,2}(?!\d|-)", text, re.I):
+    if re.search(r"\d{1,2}/\d{1,2}/\d{2}\b", text):
         return None
     durations = duration_pattern.findall(text.lower())
     minutes = 60
@@ -239,51 +256,80 @@ def parse_note(text, today):
         if not minutes.is_integer() or minutes <= 0:
             return None
         text = duration_pattern.sub(" ", text)
-    dates = date_pattern.findall(text.lower())
-    times = time_pattern.findall(text.lower())
-    title = time_pattern.sub(" ", date_pattern.sub(" ", text))
+    daypart = re.search(r"\b(morning|afternoon|evening|night|tonight)\b", text, re.I)
+    hint = daypart or re.search(r"\b(breakfast|brunch|lunch|sunrise|dinner|supper|sunset|happy hour|after school|drinks|movie)\b",
+                                text, re.I)
+    title = text
+    when = date_pattern.search(text)
+    if when:
+        after = text[when.end():]
+        if date_pattern.search(after) or re.match(r" *(?:[-–—]|to) *\d{1,2}\b(?! *to\b|[:–—-])", after, re.I):
+            return None
+        title = text[:when.start()] + " " + after
+    if daypart:
+        title = re.sub(r"\b(?:this|in the|at) (?:morning|afternoon|evening|night)\b", " ", title, flags=re.I)
+    times = [m for m in time_pattern.finditer(title)
+             if m["prefix"] or m["end"] or not m["start"].isdigit() or
+             ((when or durations or hint) and not title[m.end():].strip(" ,.") and
+              not re.search(r"\b(?:for|in|of) +$", title[:m.start()], re.I))]
+    if len(times) > 1:
+        return None
+    if times:
+        match = times[0]
+        title = title[:match.start()] + " " + title[match.end():]
     title = re.sub(r"\s+", " ", title).strip(" ,.-")
-    title = re.sub(r"\s+(on|at)$", "", title, flags=re.I)
-    if (not title or len(dates) > 1 or len(times) > 1 or (durations and not times) or unclear.search(title)
-            or (dates and not times and re.search(r"\b\d{1,2}$", title))):
+    title = re.sub(r"\s+(on|at|from)$", "", title, flags=re.I)
+    if not title and times and (match["end"] or durations):
+        title = "Event"
+    if not title or unclear.search(title):
         return None
     day = today
-    clock = None
     try:
-        if dates:
-            value = dates[0]
+        if when:
+            value = when[1].lower()
             weekday = value.split()[-1]
             if weekday in weekdays:
                 days = (weekdays[weekday] - today.weekday()) % 7
                 day += timedelta(days=days or (7 if value.startswith("next ") else 0))
             elif value in ("tomorrow", "day after tomorrow"):
                 day += timedelta(days=1 if value == "tomorrow" else 2)
-            elif value == "tonight":
-                if not times:
-                    return None
-            elif value != "today":
+            elif value not in ("today", "tonight"):
                 nums = [int(n) for n in re.findall(r"\d+", value)]
-                if "-" in value:
+                if value[0].isdigit() and "-" in value:
                     day = date(*nums)
                 else:
                     if "/" in value:
                         if nums[0] <= 12 and nums[1] <= 12 and nums[0] != nums[1]:
                             return None
                     else:
-                        nums.insert(0, month_names[value.split()[0].rstrip(".")])
-                    year = nums[2] if len(nums) == 3 else today.year + int(tuple(nums) < (today.month, today.day))
+                        if when["last"]:
+                            nums.pop(1)
+                        nums.insert(0, month_names[when["month"].lower()])
+                    last = int(when["last"]) if when["last"] else nums[1]
+                    year = nums[2] if len(nums) == 3 else today.year + int((nums[0], last) < (today.month, today.day))
                     day = date(year, nums[0], nums[1])
-        if times:
-            value = times[0].replace(" ", "").replace(".", "")
-            if value in ("noon", "midnight"):
-                clock = "12:00" if value == "noon" else "00:00"
-            elif value.endswith("m"):
-                clock = datetime.strptime(value, "%I:%M%p" if ":" in value else "%I%p").strftime("%H:%M")
-            elif 0 < int(value.split(":")[0]) <= 12:
-                return None
-            else:
-                clock = value
-        return event(title, day, clock, minutes=minutes)
+                    if when["last"]:
+                        return None if times else event(title, day, end_day=day.replace(day=last))
+        if not times:
+            return event(title, day)
+        starts = clock_options(match["start"])
+        ends = clock_options(match["end"]) if match["end"] else ()
+        if len(ends) == 1:
+            start = min(starts, key=lambda t: (ends[0] - t) % 1440)
+        else:
+            morning = starts[0] >= 7 * 60
+            if hint and hint[0].lower() not in ("lunch", "brunch"):
+                morning = hint[0].lower() in ("morning", "breakfast", "sunrise") and starts[0] >= 60
+            start = starts[0] if morning else starts[-1]
+        clock = f"{start // 60:02d}:{start % 60:02d}"
+        if not ends:
+            return event(title, day, clock, minutes=minutes)
+        end = min(ends, key=lambda t: (t - start) % 1440)
+        span = (end - start) % 1440
+        if not span or (end < start and span > 720) or (durations and span != minutes):
+            return None
+        return event(title, day, clock, end_day=day + timedelta(days=end < start),
+                     end_clock=f"{end // 60:02d}:{end % 60:02d}")
     except (ValueError, OverflowError):
         return None
 
@@ -321,9 +367,17 @@ def receive_messages():
                 continue
             seen[key] = timestamp
             day = received.astimezone(zone).date()
-            batch[key] = parse_note(text, day) or {"review": text, "received": day.isoformat()}
+            item = parse_note(text, day) or {"review": text, "received": day.isoformat()}
             if member["name"]:
-                batch[key]["member"] = {"name": member["name"], "color": member["color"]}
+                item["member"] = {"name": member["name"], "color": member["color"]}
+            if "date" in item.get("start", {}):
+                first = date.fromisoformat(item["start"]["date"])
+                after = date.fromisoformat(item["end"]["date"])
+                for offset in range((after - first).days):
+                    entry = event(item["summary"], first + timedelta(days=offset))
+                    batch[key if not offset else key + str(offset)] = {**item, **entry}
+            else:
+                batch[key] = item
         if not cursor:
             break
     if batch:
@@ -431,9 +485,15 @@ def resolve(body):
     if not 0 < len(title) <= 1600:
         raise ValueError("Enter a title of up to 1,600 characters.")
     try:
-        item = event(title, date.fromisoformat(body["date"]), body.get("time"))
+        day = date.fromisoformat(body["date"])
     except (KeyError, TypeError, ValueError, OverflowError):
-        raise ValueError("Choose a valid date and an unambiguous Eastern time.")
+        raise ValueError("Choose a valid date.")
+    start, end = body.get("time", ""), body.get("endTime", "")
+    if not all(isinstance(t, str) and (not t or re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", t)) for t in (start, end)):
+        raise ValueError("Choose valid Eastern times.")
+    if end and not start:
+        raise ValueError("Choose a start time or leave both times blank for all day.")
+    item = event(title, day, start, end_day=day if end else None, end_clock=end)
     with lock:
         key = str(body.get("id", ""))
         queue = settings.get("queue", {}).copy()

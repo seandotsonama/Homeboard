@@ -83,6 +83,54 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(events[-1]["title"], "Recycling")
         self.assertEqual(events[-1]["member"], {"name": "Sam", "color": "9"})
 
+    def test_text_ranges_and_context(self):
+        examples = [
+            ("Dinner tomorrow 6-8PM", "Dinner", "18:00", "20:00"),
+            ("Practice tomorrow for 2 hours starting at 3", "Practice", "15:00", "17:00"),
+            ("Breakfast tomorrow 7-8", "Breakfast", "07:00", "08:00"),
+            ("Dinner tomorrow 6-8", "Dinner", "18:00", "20:00"),
+            ("Supper tomorrow 7–8", "Supper", "19:00", "20:00"),
+            ("Game tomorrow night at 8", "Game", "20:00", "21:00"),
+            ("Breakfast tomorrow at 6", "Breakfast", "06:00", "07:00"),
+            ("Lunch tomorrow from 11:30 to 1 PM", "Lunch", "11:30", "13:00"),
+            ("Dinner tomorrow 6 AM to 8 AM", "Dinner", "06:00", "08:00"),
+            ("Shift tomorrow 11pm-1", "Shift", "23:00", "01:00"),
+        ]
+        for text, *_ in examples:
+            self.sms("+12025550101", text)
+        household.receive_messages()
+        household.post_events()
+        household.receive_messages()
+        household.post_events()
+        data = household.calendar_data("2026-12")
+        self.assertFalse(data["reviews"])
+        self.assertEqual(len(self.events), len(examples))
+        self.assertCountEqual([(e["title"], e["time"], e["endTime"]) for e in data["events"]
+                               if e["day"] == "2026-12-22"], [row[1:] for row in examples])
+        self.assertEqual(data["events"][-1]["endDay"], "2026-12-23")
+        self.assertTrue(all(e["member"] == {"name": "Sam", "color": "9"} for e in data["events"]))
+
+    def test_all_day_text_range_survives_retry(self):
+        self.sms("+12025550102", "Cruise Dec 12-14")
+        self.sms("+12025550101", "Dinner tomorrow")
+        self.sms("+12025550102", "Trip Feb 28-31")
+        household.receive_messages()
+        with patch.object(household, "save", side_effect=OSError("Interrupted")):
+            with self.assertRaises(OSError):
+                household.post_events()
+        household.receive_messages()
+        household.post_events()
+        self.assertEqual(len(self.events), 4)
+        self.assertEqual([(e["start"]["date"], e["end"]["date"]) for e in self.events.values()
+                          if e["summary"] == "Cruise"], [
+            ("2027-12-12", "2027-12-13"), ("2027-12-13", "2027-12-14"), ("2027-12-14", "2027-12-15")])
+        data = household.calendar_data("2027-12")
+        self.assertEqual([e["day"] for e in data["events"]], ["2027-12-12", "2027-12-13", "2027-12-14"])
+        self.assertTrue(all(e["member"]["name"] == "Alex" and not e["time"] for e in data["events"]))
+        self.assertEqual([r["review"] for r in data["reviews"]], ["Trip Feb 28-31"])
+        dinner, = household.calendar_data("2026-12")["events"]
+        self.assertEqual((dinner["day"], dinner["title"], dinner["time"]), ("2026-12-22", "Dinner", ""))
+
     def test_screen_event_retry_and_all_day_dates(self):
         data = household.calendar_data("2026-12")
         self.assertEqual(data["members"], [{"name": "Sam", "color": "9"}, {"name": "Alex", "color": "6"}])
@@ -120,7 +168,10 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(data["reviews"][0]["member"]["name"], "Sam")
         self.assertNotIn("202555", json.dumps(data))
         household.configure_members({"members": [self.members[1]]})
-        household.resolve({"id": data["reviews"][0]["id"], "date": "2026-12-26", "title": "Vet"})
+        form = {"id": data["reviews"][0]["id"], "date": "2026-12-26", "title": "Vet", "time": "15:00"}
+        with self.assertRaisesRegex(ValueError, "after the start"):
+            household.resolve({**form, "endTime": "14:00"})
+        household.resolve({**form, "endTime": "17:00"})
         with patch.object(household, "save", side_effect=OSError("Interrupted")):
             with self.assertRaises(OSError):
                 household.post_events()
@@ -133,4 +184,5 @@ class CalendarTest(unittest.TestCase):
         self.assertFalse(household.settings["queue"])
         entry = household.calendar_data("2026-12")["events"][0]
         self.assertEqual(entry["day"], "2026-12-26")
+        self.assertEqual((entry["time"], entry["endTime"]), ("15:00", "17:00"))
         self.assertEqual(entry["member"], {"name": "Sam", "color": "9"})
