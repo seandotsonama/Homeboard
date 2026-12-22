@@ -231,6 +231,11 @@ class Handler(SimpleHTTPRequestHandler):
         return self.server.server_port == 8788 and re.fullmatch(
             r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", self.headers["Host"])
 
+    def member_editor(self):
+        origin = "http://" + self.headers["Host"]
+        page = self.headers.get("Referer", "").partition("?")[0]
+        return page in (origin + "/", origin + "/index.html", origin + "/editor")
+
     def do_GET(self):
         url = urlsplit(self.path)
         if url.path == "/api/music/callback":
@@ -242,6 +247,10 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path.startswith("/api/music/"):
             return sonos.dispatch(self, url.path.removeprefix("/api/music/"))
         args = parse_qs(url.query)
+        if url.path == "/api/calendar/members":
+            if not self.member_editor():
+                return self.reply({"error": "Open User management from Homeboard Settings."}, 403)
+            return self.reply(household_calendar.member_settings(local=self.calendar_admin()))
         if url.path == "/api/calendar/upcoming":
             return self.reply(household_calendar.calendar_data(None))
         if url.path == "/api/calendar":
@@ -307,17 +316,20 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         browser = self.path == "/api/browser-settings"
         event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
-        setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
+        members = self.path == "/api/calendar/members"
+        setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/review")
         if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"] or
                 self.headers.get_content_type() != "application/json"):
             return self.reply({"error": "Submit this form from Homeboard."}, 403)
         if setup and not self.calendar_admin():
             return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
-        if not (browser or event or setup or self.path.startswith(("/api/blink/", "/api/music/"))):
+        if members and not self.member_editor():
+            return self.reply({"error": "Open User management from Homeboard Settings."}, 403)
+        if not (browser or event or members or setup or self.path.startswith(("/api/blink/", "/api/music/"))):
             return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= (65536 if event else 16384 if setup else 4096):
+            if not 0 < size <= (65536 if event else 16384 if setup or members else 4096):
                 raise ValueError()
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
@@ -340,7 +352,7 @@ class Handler(SimpleHTTPRequestHandler):
             if opened:
                 return self.reply({"opened": True})
             return self.reply({"error": "Could not open Fully Kiosk settings."}, 503)
-        if event or setup:
+        if event or members or setup:
             try:
                 if self.path == "/api/calendar/google":
                     return self.reply({"url": household_calendar.login(body.get("installed"), self.headers["Host"])})
@@ -350,7 +362,7 @@ class Handler(SimpleHTTPRequestHandler):
                     household_calendar.change_event(body, deleting=self.path.endswith("/delete"))
                 elif self.path == "/api/calendar/twilio":
                     household_calendar.configure_sms(body)
-                elif self.path == "/api/calendar/members":
+                elif members:
                     household_calendar.configure_members(body)
                 else:
                     household_calendar.resolve(body)

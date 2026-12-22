@@ -113,7 +113,7 @@ function enableKeyboard(host){
     field.addEventListener("click",()=>{
       if(document.activeElement!==field||keyboard?.isConnected)return;
       $("#keyboard")?.remove();
-      keyboard=showKeyboard(field,host,numeric);
+      keyboard=showKeyboard(field,field.closest("dialog")||host,numeric);
     });
   }
 }
@@ -1085,33 +1085,35 @@ function reviewNote(id){
   };
 }
 async function calendarMembers(){
-  if(!calendarAdmin)return;
+  if(screenOnly)return;
   let config;
-  try{config=await request("calendar/setup")}catch(error){notify(error.message);return}
-  modal("Calendar members",`<form id="member-form" autocomplete="off">
-    <p class="subtle">Only saved members can add events by text. Names and colors apply to new messages. Phone numbers are hidden on the calendar.</p>
+  try{config=await request("calendar/members")}catch(error){notify(error.message);return}
+  modal("User management",`<form id="member-form" autocomplete="off">
+    <p class="subtle">Only saved numbers can add notes and calendar events by text. Changes apply to new entries.${config.members.some(m=>m.last4)?" Enter a new number to replace a masked one.":""}</p>
     <div id="members"></div>
-    <button type="button" class="text-btn" id="add-member">${icon("plus")}Add member</button>
+    <button type="button" class="text-btn" id="add-member">${icon("plus")}Add user</button>
     <p class="form-error" role="alert"></p>
-    <div class="form-actions"><button type="button" class="quiet" data-act="close">Cancel</button><button class="primary">Save members</button></div>
+    <div class="form-actions"><button type="button" class="quiet" data-act="close">Cancel</button><button class="primary">Save changes</button></div>
   </form>`,"member-settings");
   const form=$("#member-form"), list=$("#members");
   let sequence=0;
-  function addMember(person={}){
+  function addMember(person={},index){
     const id=++sequence;
     const used=$$("input:checked",list).map(input=>input.value);
     const color=person.color||Object.keys(eventColors).find(key=>!used.includes(key))||"1";
-    list.insertAdjacentHTML("beforeend",`<fieldset class="member-row" aria-label="Calendar member ${id}">
-      <label class="field">Display name<input name="name" required maxlength="40" value="${safe(person.name)}" placeholder="Name on calendar"></label>
-      <label class="field">Mobile number<input name="number" type="tel" required value="${safe(person.number)}" placeholder="(555) 010-0101"></label>
-      ${btn("removeMember","trash","Remove member","square soft")}
-      <div class="member-colors" role="radiogroup" aria-label="Calendar color">
+    list.insertAdjacentHTML("beforeend",`<fieldset class="member-row" aria-label="User ${id}">
+      <label class="field">Display name<input name="name" required maxlength="40" value="${safe(person.name)}" placeholder="Name"></label>
+      <label class="field">Mobile number<input name="number" type="tel" ${person.last4?"":"required"} value="${safe(person.number)}" placeholder="${person.last4?"••• ••• "+safe(person.last4):"(555) 010-0101"}"></label>
+      ${btn("removeMember","trash","Remove user","square soft")}
+      <div class="member-colors" role="radiogroup" aria-label="User color">
         ${Object.entries(eventColors).map(([key,[label,hex]])=>`<label title="${label}" style="--member:${hex}">
           <input type="radio" name="color-${id}" value="${key}" aria-label="${label}" ${key===color?"checked":""}>${icon("check")}</label>`).join("")}
         <output>${eventColors[color][0]}</output>
       </div>
     </fieldset>`);
     const row=list.lastElementChild;
+    if(person.last4)row.dataset.index=index;
+    enableKeyboard(row);
     row.onchange=e=>{if(e.target.type==="radio")$("output",row).textContent=eventColors[e.target.value][0]};
     $("button",row).onclick=()=>{row.remove();$("#add-member").focus()};
   }
@@ -1121,12 +1123,14 @@ async function calendarMembers(){
   form.onsubmit=async e=>{
     e.preventDefault();
     const members=$$(".member-row",list).map(row=>({name:$("[name=name]",row).value,
-      number:$("[name=number]",row).value,color:$("input:checked",row).value}));
+      number:$("[name=number]",row).value,color:$("input:checked",row).value,
+      index:row.dataset.index&&Number(row.dataset.index)}));
     e.submitter.disabled=true;
     try{
-      await calendarPost("members",{members});
+      await calendarPost("members",{members,revision:config.revision});
       if(form.isConnected)panel.close();
-      notify(members.length?"Calendar members saved":"No numbers can post to the calendar");
+      sync();
+      notify(members.length?"Users saved":"No numbers can add notes or events by text");
     }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
   };
 }
@@ -1150,7 +1154,7 @@ async function calendarSetup(result){
     <form id="sms-form" autocomplete="off">
       <h3>Twilio texts</h3>
       <p>In <a href="https://console.twilio.com/" target="_blank" rel="noopener">Twilio</a>, add your number to a Messaging Service and choose “Receive the message”. Grant the restricted key only <code>twilio/messaging/messages/list</code>.</p>
-      <p>${config.members.length?`${config.members.length} approved mobile number${config.members.length===1?"":"s"}.`:"No numbers approved yet."} Manage names, numbers and colors in <a href="/calendar-members">Calendar members</a>.</p>
+      <p>${config.members.length?`${config.members.length} approved mobile number${config.members.length===1?"":"s"}.`:"No numbers approved yet."} Manage names, numbers and colors in <a href="/calendar-members">User management</a>.</p>
       <label class="field">Twilio number<input required name="number" type="tel" placeholder="+1 555 010 0100" value="${safe(config.number)}"></label>
       <label class="field">Account SID<input required name="account" placeholder="AC…" value="${safe(config.account)}"></label>
       <label class="field">Restricted key SID<input required name="key" placeholder="SK…" value="${safe(config.key)}"></label>
@@ -1179,7 +1183,7 @@ async function calendarSetup(result){
     try{
       await calendarPost("twilio",Object.fromEntries(new FormData(form)));
       if(form.isConnected)panel.close();
-      notify(!config.members.length?"Twilio saved. Add calendar members to allow texts.":config.connected?"Twilio connected. Ready for new texts.":"Twilio saved. Connect Google to sync events.");loadCalendar();
+      notify(!config.members.length?"Twilio saved. Add users to allow texts.":config.connected?"Twilio connected. Ready for new texts.":"Twilio saved. Connect Google to sync events.");loadCalendar();
     }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
   };
 }
@@ -1577,8 +1581,8 @@ function renderSettings(){
       <button data-act="edit">${icon("layout")}Home layout${icon("next")}</button>
       <button data-act="location">${icon("location")}Weather location<small>${safe(state.place.name)}</small>${icon("next")}</button>
       <div>${icon("news")}News topic${topicSelector()}</div>
+      <button data-act="calendarMembers">${icon("people")}User management<small>Phone numbers &amp; colors</small>${icon("next")}</button>
       ${onMac?`<a href="/calendar-setup">${icon("calendar")}Household calendar${icon("next")}</a>`:""}
-      ${onMac?`<button data-act="calendarMembers">${icon("people")}Calendar members${icon("next")}</button>`:""}
       ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
     </section>`}
   </div>`;
