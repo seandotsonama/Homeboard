@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import household_calendar as household
 
@@ -104,6 +104,28 @@ class CalendarTest(unittest.TestCase):
                                      "member": {"name": "Sam", "color": "9"}})
         self.assertEqual([e["day"] for e in events[1:]], ["2026-12-30", "2026-12-31"])
         self.assertNotIn("202555", json.dumps(self.events))
+
+    def test_upcoming_spans_months_and_replaces_an_event_when_it_ends(self):
+        member = household.calendar_members()[0]
+        household.add_event({"id": "a"*32, "title": "Dinner", "date": "2026-12-21", "time": "18:30",
+                             "endDate": "2026-12-21", "endTime": "18:55", "member": member})
+        household.add_event({"id": "b"*32, "title": "Trip", "date": "2026-12-30", "endDate": "2027-01-02",
+                             "allDay": True})
+        for day in range(3, 7):
+            household.add_event({"id": str(day)*32, "title": "Practice", "date": f"2027-01-0{day}",
+                                 "endDate": f"2027-01-0{day}", "time": "09:00", "endTime": "10:00"})
+        with patch.object(household.time, "time", return_value=1797897299):
+            data = household.calendar_data(None)
+        query = parse_qs(urlsplit(household.urlopen.call_args.args[0].full_url).query)
+        self.assertEqual(query["orderBy"], ["startTime"])
+        self.assertNotIn("timeMax", query)
+        self.assertEqual([e["day"] for e in data["events"]], ["2026-12-21", "2026-12-30", "2027-01-03", "2027-01-04"])
+        self.assertEqual(data["events"][0]["member"], member)
+        self.assertEqual(data["events"][0]["end"], 1797897300000)
+        self.assertNotIn("202555", json.dumps(data))
+        current = household.calendar_data(None)["events"]
+        self.assertEqual([e["day"] for e in current], ["2026-12-30", "2027-01-03", "2027-01-04", "2027-01-05"])
+        self.assertEqual(current[0]["time"], "")
 
     def test_duplicate_mobile_number_cannot_replace_the_saved_members(self):
         before = household.setup_data()["members"]

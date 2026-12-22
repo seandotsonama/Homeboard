@@ -446,12 +446,16 @@ def resolve(body):
     wake.set()
 
 
-def load_month(first):
-    after = (first + timedelta(days=32)).replace(day=1)
-    params = {"timeMin": datetime.combine(first, datetime.min.time(), zone).isoformat(),
-              "timeMax": datetime.combine(after, datetime.min.time(), zone).isoformat(),
-              "singleEvents": "true", "timeZone": zone.key, "maxResults": 2500,
+def load_events(first):
+    params = {"singleEvents": "true", "timeZone": zone.key,
               "fields": "nextPageToken,items(status,summary,start,end,extendedProperties/private)"}
+    if first is None:
+        now = time.time()
+        params.update(timeMin=datetime.fromtimestamp(now, zone).isoformat(), orderBy="startTime", maxResults=4)
+    else:
+        after = (first + timedelta(days=32)).replace(day=1)
+        params.update(timeMin=datetime.combine(first, datetime.min.time(), zone).isoformat(),
+                      timeMax=datetime.combine(after, datetime.min.time(), zone).isoformat(), maxResults=2500)
     entries = []
     while True:
         result = google(access_token(), events_path() + "?" + urlencode(params))
@@ -462,42 +466,60 @@ def load_month(first):
             times = {"time": ""}
             if "date" in start:
                 day = date.fromisoformat(start["date"])
-                last = date.fromisoformat(end["date"]) - timedelta(days=1)
+                local = datetime.combine(day, datetime.min.time(), zone)
+                finish = datetime.combine(date.fromisoformat(end["date"]), datetime.min.time(), zone)
             else:
                 local = datetime.fromisoformat(start["dateTime"]).astimezone(zone)
                 day = local.date()
                 finish = datetime.fromisoformat(end["dateTime"]).astimezone(zone)
-                last = max(day, (finish - timedelta(microseconds=1)).date())
                 times = {"time": local.strftime("%H:%M"), "endTime": finish.strftime("%H:%M")}
-                if finish.date() != day:
+                if first is not None and finish.date() != day:
                     times.update(startDay=day.isoformat(), endDay=finish.date().isoformat())
-            current = max(day, first)
             props = item.get("extendedProperties", {}).get("private", {})
             name, color = props.get("homeboardName"), props.get("homeboardColor")
+            entry = {**times, "title": item.get("summary") or "Untitled event"}
+            if name and color in event_colors:
+                entry["member"] = {"name": name, "color": color}
+            if first is None:
+                if finish.timestamp() <= now:
+                    continue
+                entries.append({**entry, "day": day.isoformat(), "start": int(local.timestamp()*1000),
+                                "end": int(finish.timestamp()*1000)})
+                if len(entries) == 4:
+                    return entries
+                continue
+            current = max(day, first)
+            last = max(day, (finish - timedelta(microseconds=1)).date())
             while current <= last and current < after:
-                entry = {"day": current.isoformat(), **times, "title": item.get("summary") or "Untitled event"}
-                if name and color in event_colors:
-                    entry["member"] = {"name": name, "color": color}
-                entries.append(entry)
+                entries.append({**entry, "day": current.isoformat()})
                 current += timedelta(days=1)
         if not result.get("nextPageToken"):
+            if first is None:
+                return entries
             return sorted(entries, key=lambda entry: (entry["day"], entry["time"], entry["title"]))
         params["pageToken"] = result["nextPageToken"]
 
 
 def calendar_data(month):
-    first = date.fromisoformat(month + "-01")
-    if not 1900 <= first.year <= 9998:
-        raise ValueError("Choose a valid month.")
-    queue = settings.get("queue", {})
-    reviews = [{"id": k, **v} for k, v in queue.items() if "review" in v]
-    data = {"connected": "google" in settings, "sms": "twilio" in settings, "reviews": reviews,
-            "members": calendar_members(), "events": [], "error": sync_error, "waiting": len(queue) - len(reviews)}
+    first = date.fromisoformat(month + "-01") if month is not None else None
+    data = {"connected": "google" in settings, "events": [], "error": ""}
+    if first is not None:
+        if not 1900 <= first.year <= 9998:
+            raise ValueError("Choose a valid month.")
+        queue = settings.get("queue", {})
+        reviews = [{"id": k, **v} for k, v in queue.items() if "review" in v]
+        data.update(sms="twilio" in settings, reviews=reviews, members=calendar_members(),
+                    error=sync_error, waiting=len(queue) - len(reviews))
     if data["connected"]:
         cached, entries = months.get(first, (0, []))
+        if first is None:
+            now = time.time()*1000
+            if any(item["end"] <= now for item in entries):
+                entries = [item for item in entries if item["end"] > now]
+                cached = 0
         if not cached or time.monotonic() - cached >= 30:
             try:
-                entries = load_month(first)
+                entries = load_events(first)
                 with lock:
                     if len(months) >= 12:
                         months.pop(next(iter(months)))

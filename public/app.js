@@ -3,7 +3,7 @@ const $ = (q, parent = document) => parent.querySelector(q);
 const $$ = (q, parent = document) => [...parent.querySelectorAll(q)];
 const board = $("#board"), panel = $("#panel"), root = document.documentElement;
 const screenOnly = location.pathname === "/display";
-const defaults = { rows: [[["weather",4],["radar",4],["notes",4]],[["timer",4],["cameras",4]]], split: 50 };
+const defaults = { rows: [[["weather",4],["radar",4],["notes",4]],[["timer",4],["cameras",4],["upcoming",4]]], split: 50 };
 const widgets = {
   weather:["Weather","cloud","Current conditions and hourly forecast"],
   radar:["Radar","radar","Local precipitation and playback"],
@@ -11,6 +11,7 @@ const widgets = {
   timer:["Timer","timer","Two countdowns or alarms on this screen"],
   news:["Top stories","news","Headlines by topic from BBC News"],
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
+  upcoming:["Up Next","calendar","Next four household calendar events"],
   calendar:["Calendar","calendar","Household events and notes by text"]
 };
 const pages={
@@ -614,6 +615,45 @@ function memberTag(member,compact=false){
   const {name}=member;
   const label=compact?name.split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("").toUpperCase():name;
   return `<i class="member-tag" ${memberStyle(member)} title="${safe(name)}">${safe(label)}</i>`;
+}
+let upcomingData, upcomingRefresh;
+function renderUpcoming(){
+  clearTimeout(upcomingRefresh);
+  const list=$("#upcoming .upcoming-list");
+  if(!list)return;
+  const now=Date.now(), today=householdDate.format(now);
+  const tomorrow=householdDate.format(Date.parse(today+"T12:00Z")+86400000);
+  const shortDate=day=>fmt(new Date(day+"T12:00"),{month:"short",day:"numeric"});
+  const events=(upcomingData?.events||[]).filter(entry=>entry.end>now);
+  const status=!upcomingData?"Loading calendar…":upcomingData.error?"Calendar unavailable. Retrying…":
+    !upcomingData.connected?"Connect Google Calendar on the host Mac.":"No upcoming events";
+  const rows=events.map((entry,index)=>{
+    const last=householdDate.format(entry.end-1);
+    const day=last!==entry.day?shortDate(entry.day)+" – "+shortDate(last):
+      entry.day===today?"Today":entry.day===tomorrow?"Tomorrow":
+      fmt(new Date(entry.day+"T12:00"),{weekday:"short",month:"short",day:"numeric"});
+    const minutes=Math.ceil((entry.start-now)/60000);
+    const soon=index===0&&entry.time&&minutes<=60?(minutes<=0?"Now":`In ${minutes} min`):"";
+    const range=eventTime(entry,true);
+    return `<div class="upcoming-event" ${memberStyle(entry.member)}>
+      ${memberTag(entry.member,true)||'<i class="member-tag" aria-label="Unassigned">–</i>'}
+      <div><b>${safe(entry.title)}</b><small>${day}<span> · ${range}</span></small></div>
+      <div><time>${range}</time>${soon?`<strong>${soon}</strong>`:""}</div>
+    </div>`;
+  }).join("");
+  list.innerHTML=rows||`<div class="empty">${status}</div>`;
+  if(!draft)upcomingRefresh=setTimeout(loadUpcoming,Math.min(30000,...events.map(entry=>entry.end-now)));
+}
+async function loadUpcoming(){
+  const list=$("#upcoming .upcoming-list");
+  if(!list||draft||document.hidden)return;
+  clearTimeout(upcomingRefresh);
+  let data;
+  try{data=await request("calendar/upcoming")}
+  catch{data={...upcomingData,error:true}}
+  if(!list.isConnected)return;
+  upcomingData=data;
+  renderUpcoming();
 }
 function renderCalendar(){
   if(!$("#calendar"))return;
@@ -1234,6 +1274,11 @@ function renderBoard(){
   if(!view)applySizes();
   controls();
   renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();renderTimer();
+  if($("#upcoming")){
+    updateWidget("upcoming",titleBar("upcoming",icon("next"))+
+      '<div class="upcoming-list"></div><button class="open-calendar" data-page="calendar" aria-label="Open full calendar"></button>');
+    renderUpcoming();
+  }
   if($("#radar"))renderRadar();
   if(draft){
     if($("#weather")&&!weather)loadWeather();
@@ -1388,6 +1433,7 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("button");
   if(!b||b.disabled||ignoreClick||!state)return;
   const d=b.dataset;
+  if(b.closest("#upcoming"))monthOffset=0;
   if(d.page==="timer"||d.act==="timer")return timerPopup();
   const face=b.closest("[data-timer-index]");
   if(face){
@@ -1464,6 +1510,7 @@ document.addEventListener("click",async e=>{
   }
 });
 function refresh(){
+  loadUpcoming();
   loadCalendar();
   if($("#weather"))loadWeather();
   if($("#news"))loadNews();

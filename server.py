@@ -16,7 +16,7 @@ file = Path("/data/home.json")
 state_lock = threading.Lock()
 initial = {
     "revision": 0,
-    "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4]]], "split": 50},
+    "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4], ["upcoming", 4]]], "split": 50},
     "place": {"name": "Bradenton, FL", "lat": 27.49893, "lon": -82.57482},
     "topic": "U.S.",
     "notes": [
@@ -26,8 +26,9 @@ initial = {
     ]
 }
 state = json.loads(file.read_text()) if file.exists() else initial
-if ("version" not in state["layout"] and
-        state["layout"]["rows"] == [initial["layout"]["rows"][0], [["news", 6], ["cameras", 6]]]):
+if ("version" not in state["layout"] and state["layout"]["rows"] in (
+        [initial["layout"]["rows"][0], [["news", 6], ["cameras", 6]]],
+        [initial["layout"]["rows"][0], [["timer", 4], ["cameras", 4]]])):
     state["layout"] = {**state["layout"], "rows": initial["layout"]["rows"]}
 feeds = {"U.S.": "world/us_and_canada", "World": "world", "Business": "business", "Technology": "technology", "Science": "science_and_environment"}
 cache = {}
@@ -98,7 +99,7 @@ def valid_changes(changes):
             if not 1 <= len(row) <= 3 or not (spare_third or abs(total - 12) <= .01):
                 return False
             for key, width in row:
-                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer") or not 3 <= width <= 12:
+                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer", "upcoming") or not 3 <= width <= 12:
                     return False
                 seen.add(key)
     return True
@@ -142,6 +143,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(403)
         url = urlsplit(self.path)
         args = parse_qs(url.query)
+        if url.path == "/api/calendar/upcoming":
+            return self.reply(household_calendar.calendar_data(None))
         if url.path == "/api/calendar":
             try:
                 data = household_calendar.calendar_data(args.get("month", [""])[0])
