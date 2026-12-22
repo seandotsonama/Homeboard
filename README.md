@@ -1,80 +1,143 @@
-# 🏡 Homeboard
+<p align="center">
+  <a name="homeboard"></a>
+  <img src="docs/banner.svg" width="100%" alt="Homeboard, a shared dashboard for the Skylight Calendar. Pick up to six of nine widgets for Home.">
+</p>
 
-**Homeboard is a DIY dashboard for the Skylight Calendar touchscreen.** We wanted to give an underused screen a new job. Now the forecast, calendar and sticky notes share the same space, right down to the reminder to bring popcorn to movie night. 🍿
+<p align="center">
+  <a href="#connect-the-frame"><img src="https://img.shields.io/badge/Android-13-23845b?logo=android&amp;logoColor=white" alt="Android 13"></a>
+  <a href="#computer-demo"><img src="https://img.shields.io/badge/Docker-Compose-1874cc?logo=docker&amp;logoColor=white" alt="Docker Compose"></a>
+  <a href="#how-it-works"><img src="https://img.shields.io/badge/Python-3.12-356b99?logo=python&amp;logoColor=white" alt="Python 3.12"></a>
+  <a href="#how-it-works"><img src="https://img.shields.io/badge/JavaScript-vanilla-eabd33?logo=javascript&amp;logoColor=white" alt="Vanilla JavaScript"></a>
+  <a href="#wireless"><img src="https://img.shields.io/badge/Tailscale-private_network-4b5563?logo=tailscale&amp;logoColor=white" alt="Private Tailscale network"></a>
+</p>
 
-[🐳 Try it on your computer](#computer-demo) · [🔌 Connect the frame](#connect-the-frame)
+<p align="center">
+  <a href="#tour">📸&nbsp;Before&nbsp;&amp;&nbsp;after</a> ·
+  <a href="#widgets">🧩&nbsp;Widgets</a> ·
+  <a href="#music">🎶&nbsp;Music</a> ·
+  <a href="#settings">🎛️&nbsp;Settings</a> ·
+  <a href="#computer-demo">🐳&nbsp;Quick&nbsp;start</a> ·
+  <a href="#connect-the-frame">🔌&nbsp;Frame&nbsp;setup</a> ·
+  <a href="#wireless">📡&nbsp;Wireless</a> ·
+  <a href="#how-it-works">⚙️&nbsp;How&nbsp;it&nbsp;works</a>
+</p>
 
-## ⏪ Before · Skylight Calendar
+The pizza needs another ten minutes. The movie starts at 7:30. Is it going to rain on the backyard projector? 🍕 🌦️
 
-Skylight’s built-in software gives the day’s schedule and the meal plan their own screens. These screenshots come from Skylight’s support guides, with the profile photos cropped out of the day view.
+**Homeboard turns a Skylight Calendar into a touchscreen dashboard for the whole house.** We kept the original calendar app on the frame, put a browser in front of it and gave the kitchen wall a few more jobs.
+
+<p align="center">
+  <a href="#computer-demo"><img src="https://img.shields.io/badge/Try_it_with_Docker-087970?style=for-the-badge&amp;logo=docker&amp;logoColor=white" alt="Try it with Docker"></a>
+</p>
+
+| 👆 Arrange the board | 💬 Send a reminder | 💡 Set the scene |
+| :---: | :---: | :---: |
+| Pick your widgets and drag the dividers to resize them. | Text a sticky note or an event from an approved number. | Switch on the patio lights and play a playlist on Sonos. |
+
+<a name="tour"></a>
+
+## 📸 Before & after
+
+### ⏪ The original Skylight
+
+The calendar and meal planner each have their own screen. These examples come from Skylight’s support guides. We cropped the profile photos out of the day view.
 
 | 📅 [Day view](https://skylight.zendesk.com/hc/en-us/articles/48026687853083-Example-Calendar-Views) | 🥞 [Meal planner](https://skylight.zendesk.com/hc/en-us/articles/26901740297627-How-To-Create-A-Meal-Plan) |
 | :---: | :---: |
 | <img src="docs/screenshots/skylight-day.png" width="420" alt="Skylight’s month grid beside a color-coded agenda for the day"> | <img src="docs/screenshots/skylight-meals.png" width="420" alt="Skylight’s meal plan with the breakfast picker open"> |
 
-## ✨ After · Homeboard
+### ✨ Homeboard on the wall
 
-Pick up to six widgets and give the ones you use most a little extra room. Here’s a four-card layout for Saturday morning.
+Check the rain chart, read the pizza note, switch on a light and see what’s on the calendar from one screen. The colored initials beside the clock match the ones on notes and events.
 
-![Homeboard showing a rain chart, three sticky notes, science headlines and the current month](docs/screenshots/home.png)
+![Homeboard with an hourly forecast, color-coded sticky notes, five light switches and a monthly calendar](docs/screenshots/home.png)
 
-*We captured Homeboard in a browser with sample data. Even the great pineapple-on-pizza debate is staged. 🍍*
+*We captured the Homeboard screens in a browser with sample data. Even the great pineapple-on-pizza debate is staged. 🍍*
 
-## 👆 Take a spin
+<a name="widgets"></a>
 
-Use **Menu** to open a section and **Home** to get back to the board. The clock and date stay at the top.
+## 🧩 Nine widgets, six spots on Home
 
-| Widget | What to try |
+Tap **Menu** to open a full screen and **Home** to come back. Leave Lights off the board if you like. You can still reach the switches through **Menu → Lights**.
+
+| Widget | What you can do |
 | --- | --- |
-| 🌤️ **Weather** | Swipe through the next 24 hours or tap the sky for a seven-day forecast. Sunrise and sunset sit under the high and low. The rain chart appears when the next hour looks wet. |
-| 🗺️ **Radar** | Tap the map to enlarge it. Zoom in, press ▶️ to replay recent radar, or drag the timeline to see when a shower passed through. **Change city** in Weather moves the map too. |
-| 📌 **Notes** | Tap **+**, pick a color and save a reminder. Use **Pin to top** for the one nobody should miss. Tap a note to edit it. |
-| 📆 **Calendar** | Page through the months with the arrows. Tap **Today** to jump back to the current month. |
-| ⏲️ **Timer** | Tap a preset or use **+** for a custom countdown or alarm. You can run two countdowns at once and pause or stop either one. Keep the tab open for the chime. |
-| 📰 **Top stories** | Pick a BBC News topic, tap a headline for a summary, then choose **Next story** or **Read on BBC**. |
-| 📷 **Blink cameras** | Once paired, the card shows timestamped snapshots. Tap one to request a live view. Closing the viewer stops the stream. |
+| 🌤️ **Weather** | Swipe through the next 24 hours. Tap the sky for seven days of highs, lows and rain chances. When rain is close, the chart shows the next hour. |
+| 🗺️ **Radar** | Enlarge the map, zoom in and press ▶️ to replay recent radar. Drag the timeline to see when a shower passed. The map follows your weather location. |
+| 📌 **Notes** | On the computer, tap **+** to write a note, pick a color and pin it. Notes sent by text carry the sender’s colored initials. Tap any note on the frame to read it. |
+| 💡 **Lights** | See how many lights are on and tap a switch to change it. Homeboard checks the result with the Kasa device. An unreachable switch shows **Offline**. |
+| ⏲️ **Timer** | Choose a preset from 1 to 30 minutes or tap **+** for a custom countdown or alarm. Run two at once. **Test sound** previews the alert. |
+| 📰 **Top stories** | Pick a BBC News topic. Tap a headline for a summary, then choose **Next story** or **Read on BBC**. |
+| 📷 **Blink cameras** | Check the time on a snapshot and tap it for a live view. Closing the viewer stops the stream. Each screen needs its own pairing. |
+| 🔜 **Up Next** | See the next four calendar events. The first one counts down during the last hour. Tap an event for that day’s agenda or the heading for the full calendar. |
+| 📆 **Calendar** | Tap a date to read the agenda. Open the full calendar to add an event and choose who it’s for. **Today** jumps back to the current month. |
+
+### 🍕 Pizza night, down to the second
+
+One timer for the crust, one for the garlic bread. HAL announces the countdown length at the start and says “Time’s up” before Marimba plays. Keep the tab open on the screen where you started the timers. That’s where they ring.
+
+![Two countdowns running beside four upcoming events in dark mode](docs/screenshots/timers-and-up-next.png)
+
+<a name="music"></a>
+
+### 🎶 Pick the soundtrack
+
+**Menu → Music** opens a full-screen player and leaves all six widget spots free. Choose a Sonos room, browse the queue or tune in to SomaFM radio. Connect Spotify to search for tracks and pin playlists. Tap the search field for the on-screen keyboard.
+
+![Homeboard’s Music screen showing a sample Sonos room, transport controls and a five-track queue](docs/screenshots/music.png)
+
+[↑ Back to quick links](#homeboard)
+
+<a name="settings"></a>
 
 ## 🎛️ Make it yours
 
-1. Open **Edit layout → Widgets**. For the layout above, select **Weather**, **Notes**, **Top stories** and **Calendar**, then tap **Done**.
-2. Drag cards to swap them, or tap two in sequence. On a wide screen, drag the dividers to resize them.
-3. Tap **Save layout**. Other screens pick up the change automatically. **Cancel** discards the draft.
+### 🧱 Arrange the home screen
 
-| 🔎 Tap the sky for the week ahead | 🧩 Pick the cards for Home |
+1. On the computer, open **Edit layout → Widgets**. For the [sample board](#tour), choose **Weather**, **Notes**, **Lights** and **Calendar**, then tap **Done**.
+2. Drag cards to swap them, or tap two in sequence. On a wide screen, drag the dividers to resize them. **Undo** and **Redo** let you experiment.
+3. Tap **Save layout**. Other visible boards pick up the change automatically. **Cancel** discards the draft.
+
+| 🔎 Tap the sky for the week ahead | 🧩 Choose from all nine widgets |
 | :---: | :---: |
-| <img src="docs/screenshots/forecast.png" width="454" alt="Seven-day forecast with feels-like temperature, humidity and wind"> | <img src="docs/screenshots/widgets.png" width="386" alt="Widget picker with the four cards from the example enabled"> |
+| <img src="docs/screenshots/forecast.png" width="458" alt="Seven-day forecast with feels-like temperature, humidity and wind"> | <img src="docs/screenshots/widgets.png" width="324" alt="Widget picker with Weather, Notes, Lights and Calendar selected"> |
 
-**Menu → Settings** separates shared choices like layout, city and news topic from this screen’s dark mode and full-screen controls. 🌙
+### 👥 Give each person a color
 
-## 🍕 Pizza night on the expanded dashboard
+Open **Menu → Settings → User management** on the computer. Choose **Add user**, enter a display name and mobile number, pick a color and tap **Save changes**. New entries use that color. Existing notes and events keep their original labels.
 
-Two pizzas, two timers, one movie to catch. Connect **Google Calendar** on the host Mac, then put **Timer** beside **Up Next** to keep an eye on dinner and showtime. Open **Menu → Music** to pick the soundtrack. 🎬
+With Twilio connected, only saved numbers can send items to the board. Here are two texts to try.
 
-![Two independent countdowns beside four color-coded upcoming events in dark mode](docs/screenshots/timers-and-up-next.png)
+| Text message | What appears |
+| --- | --- |
+| `Note Bring popcorn` | 📌 A sticky note with the sender’s initials. |
+| `Movie night Friday at 7:30 pm` | 📆 A calendar event. Homeboard holds unclear dates for review. |
 
-- 🗓️ **Calendar** — Tap a date for its agenda or **Add event** to schedule something. Colors identify calendar members. With Twilio connected, approved senders can text in events. Unclear messages wait for review.
-- 🔜 **Up Next** — See the next four events. Tap an event for that day’s agenda or the heading for the full calendar.
-- 🎶 **Music** — Choose a Sonos room and browse its queue, favorites or radio stations. Connect Spotify to search for tracks and pin playlists. Tap the search field for the on-screen keyboard.
+### 🔗 Connect the extras
 
-![Homeboard’s Music screen with a sample Sonos room, playback controls and a five-track queue](docs/screenshots/music.png)
+Start with the dashboard on the host computer. Each connection is optional.
 
-## 🛠️ How we built it
+| Service | Setup |
+| --- | --- |
+| 🗓️ **Google Calendar & Twilio** | Open **Settings → Household calendar** on the host Mac. Connect Google Calendar for events and add Twilio for incoming texts. Calendar times use Eastern time. |
+| 📷 **Blink** | On the host Mac, open **Settings → Blink cameras** and sign in. Choose **Pair screen** there and in the frame’s camera widget. Enter the eight-digit code on the frame within two minutes. Anyone at a paired screen can view the cameras. |
+| 🎧 **Sonos & Spotify** | Open **Music → Connections** on the host Mac. For speakers that discovery misses, set `SONOS_HOSTS` to their comma-separated addresses before starting Compose. Playlists you pin are visible on every display. |
+| 💡 **Kasa** | [Lights](lights.py) reads `/data/lights.json` when the server starts. Each light’s name must match its device alias. Supply its `host` and `device` ID, plus `outlet` for a multi-outlet device. Keep this file in the private data volume. |
 
-Docker runs a Python web server on the host computer. The touchscreen opens the dashboard in a browser. Here’s how a sticky note travels from one screen to another.
+### 🖼️ Which settings follow the screen?
 
-1. ✍️ The browser draws the cards with [HTML](public/index.html), [CSS](public/style.css) and [plain JavaScript](public/app.js). Tapping **Save note** sends the updated notes to `/api/state`.
-2. 🐍 The [Python server](server.py) checks whether another screen changed those notes first. If the edit is current, it saves the new revision in `/data/home.json`.
-3. 🔄 An idle, visible board checks for changes every five seconds. The new note appears without a reload.
+- **Shared across screens** includes the Home layout, weather location, news topic and user management. Open **Menu → Settings** on the computer to change them.
+- **This screen** includes dark mode and full screen. On the Skylight in Fully Kiosk, you also get **Volume**, **Browser settings** and **Android settings**. These three controls use the Mac’s [Android connection](#wireless). The slider changes the frame speaker and leaves Sonos volume alone.
 
-The server also caches Open-Meteo forecasts, BBC headlines and the list of recent RainViewer radar frames. The browser layers those frames over OpenStreetMap tiles.
+🌙 **Overnight sleep** lives in Fully Kiosk. Open **Browser settings → [Power Settings](https://www.fully-kiosk.com/docs/en/configuration/power) → Schedule Wakeup and Sleep**. This PLUS feature lets you pick different hours for weekdays and weekends.
 
-🔔 Timers stay in the tab that started them, so the pizza countdown only rings on one screen.
+[↑ Back to quick links](#homeboard)
 
 <a name="computer-demo"></a>
 
 ## 🐳 Try it on your computer
 
-Start Docker, then run these commands from the project folder on `main`.
+You can try the board without a frame or a connected service. Start Docker and run these commands from the project folder.
 
 ```sh
 docker build -t homeboard-demo .
@@ -89,16 +152,18 @@ This demo is local to your computer. **Ctrl+C** stops it. Docker keeps the saved
 
 ## 🔌 How we connected the Skylight
 
+[🏠 Host](#host) · [⌨️ USB](#usb) · [💾 Backup](#backup) · [📲 Apps](#install-apps) · [🖼️ Display](#display) · [🔄 Restart](#restart)
+
 We used **USB for setup** and **Wi-Fi for everyday use**. Our 15-inch Skylight Calendar (RK3562, Android 13) had no browser, so we installed Fully Kiosk Browser to show Homeboard and Tailscale to reach the Mac running Docker. We kept the original Skylight app and its data in place.
+
+<a name="host"></a>
 
 ### 1. 🏠 Get the dashboard address
 
-On the **Mac running Docker**, connect to [Tailscale](https://tailscale.com/download/mac) and run `tailscale ip -4`. Use that Mac’s address wherever you see `<HOST_IP>` below.
+On the **Mac running Docker**, connect to [Tailscale](https://tailscale.com/download/mac) and run `tailscale ip -4`. Use the Docker Mac’s address wherever you see `<HOST_IP>` below.
 
-| Where | Address | What it opens |
-| --- | --- | --- |
-| On the Mac | [`http://127.0.0.1:8787/`](http://127.0.0.1:8787/) | Homeboard with editing controls |
-| On the frame | `http://<HOST_IP>:8787/display` | The wall display over Tailscale |
+- 💻 **On the Mac**, open [`http://127.0.0.1:8787/`](http://127.0.0.1:8787/) for editing and account setup.
+- 🖼️ **On the frame**, use `http://<HOST_IP>:8787/display` for the wall display over Tailscale.
 
 On a new host, replace the existing `100.x.x.x` address in [compose.yaml](compose.yaml), [the server’s allowed hosts](server.py) and [the Blink redirect](public/app.js) with the Mac’s Tailscale address. Keep the `127.0.0.1` binding for local setup.
 
@@ -108,13 +173,16 @@ Start Homeboard from the project folder, then open the frame’s display address
 docker compose up -d --build
 ```
 
-💡 The demo on port `8790` only works on the computer that started it. On the frame, `localhost` means the frame itself.
+> [!IMPORTANT]
+> The demo on port `8790` only works on the computer that started it. On the frame, `localhost` means the frame itself. Use the host Mac’s Tailscale address and port `8787` for the display. Keep both ports off the public internet.
+
+<a name="usb"></a>
 
 ### 2. ⌨️ Open Android Settings over USB
 
 Keep the frame on wall power and Wi-Fi. Connect it to an unlocked Mac with a **Micro-USB data cable** and allow the accessory if macOS asks. A charge-only cable won’t work.
 
-Install [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) on **the Mac with the USB cable**. Add the extracted `platform-tools` folder to your shell’s `PATH` and run `adb version` to check that Android Debug Bridge is available. Run all `adb` commands on this Mac with only the frame attached.
+Install [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) on **the Mac with the USB cable**. Add the extracted `platform-tools` folder to your shell’s `PATH` and run `adb version` to check that Android Debug Bridge is available. For the USB setup, run the `adb` commands on this Mac with only the frame attached.
 
 <details>
 <summary>💻 Using two Macs like we did? Connect to the USB Mac first.</summary>
@@ -217,7 +285,9 @@ PY
 
 If you see `unauthorized`, check the frame for the prompt. If the list is empty, unlock the Mac, reconnect just the USB cable and check for another accessory prompt.
 
-### 3. 💾 Back up before installing anything
+<a name="backup"></a>
+
+### 3. 💾 Back up the frame before installing apps
 
 We copied the shared files, installed and factory Skylight app packages, and Android settings to private storage. We compared SHA-256 checksums and verified a second copy. **The backup excludes Skylight’s private database and sign-in.** Leave the original apps installed and avoid a factory reset.
 
@@ -238,6 +308,8 @@ The `pull` command copies shared storage only. Each `pm path` command lists inst
 
 </details>
 
+<a name="install-apps"></a>
+
 ### 4. 📲 Install the two apps and sign in
 
 Download the [Fully Kiosk Browser APK](https://www.fully-kiosk.com/docs/en/getting-started/downloads) and the [Tailscale universal Android APK](https://pkgs.tailscale.com/stable/#android) to the USB Mac. Save them as `Fully.apk` and `Tailscale.apk`. From that folder, run the following commands.
@@ -255,16 +327,63 @@ adb shell am start -W -a android.intent.action.MAIN \
   -c android.intent.category.LAUNCHER -n de.ozerov.fully/.MainActivity
 ```
 
+<a name="display"></a>
+
 ### 5. 🖼️ Put Homeboard on the wall
 
 In Fully, swipe in from the left edge. Open **Settings → [Web Content Settings](https://www.fully-kiosk.com/docs/en/configuration/web-content) → Start URL**. Enter `http://<HOST_IP>:8787/display` using the Docker Mac’s Tailscale address, then choose **Load Start URL**.
 
 ✅ **Touch test** — Open **Menu → Weather**, then tap **Home**. Once the board loads over Wi-Fi, you can unplug USB. Leave wall power connected.
 
-📷 **Optional Blink pairing** — Anyone at the frame can see the cameras once paired. On the Docker Mac, open [Camera settings](http://127.0.0.1:8787/blink) and choose **Pair screen**. Tap **Pair screen** in the frame’s Blink widget and enter the eight-digit code within two minutes.
+<a name="restart"></a>
 
-### 6. 🔄 What happens after a restart?
+### 6. 🔄 Bring Homeboard back after a restart
 
-We turned on **Always-on VPN** for Tailscale in Android’s VPN settings and left **Block connections without VPN** off. In Fully, we enabled **[Device Management → Launch on Boot](https://www.fully-kiosk.com/docs/en/configuration/device-management)** and granted **Display over other apps**.
+Our first reboot opened Fully, then Skylight Calendar took the screen back. These settings brought Homeboard back automatically on the next test.
 
-On our first restart, Wi-Fi and Tailscale reconnected. Fully opened, then Skylight Calendar took the screen back. **To bring Homeboard back**, reconnect USB, check `adb devices -l` and repeat the Fully launch command in step 4. The saved Start URL and Blink pairing survived the restart.
+1. In Android’s VPN settings, turn on **Always-on VPN** for Tailscale. We left **Block connections without VPN** off.
+2. In Fully, enable **[Device Management → Launch on Boot](https://www.fully-kiosk.com/docs/en/configuration/device-management)** and grant **Display over other apps**.
+3. In **[Other Settings](https://www.fully-kiosk.com/docs/en/configuration/other)**, set **Regain Focus Timer** to **30 seconds**. This Fully PLUS feature brings the browser forward after inactivity, even while another app is open.
+
+The stock calendar appeared first. About half a minute later Homeboard returned, with Blink still paired. If you’re leaving Android or Fully settings, swipe left from the right edge once per page when Android’s Back gesture is enabled.
+
+[↑ Back to quick links](#homeboard)
+
+<a name="wireless"></a>
+
+## 📡 Control the frame without USB
+
+**Viewing Homeboard only needs Wi-Fi and a connection to the host.** The Mac also needs Android Debug Bridge (ADB) for the frame’s volume slider and shortcuts into Fully and Android settings.
+
+1. Put the Docker Mac and frame on the same trusted network. On the frame, open **System → Developer options → Wireless debugging** and select **Pair device with pairing code**.
+2. On the Docker Mac, check that `adb version` works. Follow [Android’s wireless pairing instructions](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi). Run `adb pair FRAME_ADDRESS:PAIRING_PORT` with the frame’s reachable address and the port in the pairing dialog. Type the temporary code at the prompt.
+3. Return to **Wireless debugging**. Use the connection port shown there for `adb connect FRAME_ADDRESS:CONNECTION_PORT`. The pairing port is only for step 2.
+4. Unplug USB and run `adb devices -l`. Check that exactly one `rk3562_15_inch` shows as `device`. With Homeboard in front, open **Menu → Settings** and check that **Volume** shows a value.
+
+> [!TIP]
+> In our setup, Android changed its wireless port after a restart. We used [KeepADB](https://github.com/m00sfett/KeepADB) on trusted Wi-Fi with encrypted debugging enabled. A separate service on the signed-in Mac receives the new port over Tailscale and forwards a stable local address to the frame. We tested a restart and touchscreen navigation with USB disconnected.
+
+<details>
+<summary>🛟 Reconnect after a restart</summary>
+
+The port-forwarding service is specific to our Mac and lives outside this repository. On a Mac with that service, `adb connect 127.0.0.1:15555` uses the latest port. Otherwise, read the current connection port from **Wireless debugging** and repeat steps 3 and 4. Keep debugging access private.
+
+If the calendar stays in front, repeat the Fully launch command in [the app setup step](#install-apps) from the connected Mac. You can also plug USB back in and check `adb devices -l`.
+
+</details>
+
+[↑ Back to quick links](#homeboard)
+
+<a name="how-it-works"></a>
+
+## ⚙️ How it works
+
+Follow a sticky note from the computer to the kitchen wall. 📌
+
+1. **Write it.** The browser draws the dashboard with [HTML](public/index.html), [CSS](public/style.css) and [plain JavaScript](public/app.js). **Save note** sends the updated notes to `/api/state`.
+2. **Save it.** The [Python server](server.py) checks whether another screen changed the notes first. If the edit is current, it saves the new revision in `/data/home.json` inside Docker’s data volume.
+3. **See it.** A visible board checks for changes every five seconds while it’s idle. The frame picks up the note without a reload.
+
+The server caches Open-Meteo forecasts, BBC headlines and RainViewer radar frames. The browser layers the radar over OpenStreetMap tiles. [Calendar and texts](household_calendar.py), [cameras](blink_cameras.py), [music](sonos.py) and [lights](lights.py) each have their own Python module.
+
+[↑ Back to quick links](#homeboard)
