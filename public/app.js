@@ -154,6 +154,33 @@ function skyIcon(code,day){
   }
   return `<svg viewBox="0 0 40 35" role="img" aria-label="${label}" stroke-linecap="round">${sky}${cloud}</svg>`;
 }
+function renderRain(){
+  const chart=$("#rain-hour"), data=weather?.minutely_15;
+  if(!chart)return;
+  chart.hidden=true;
+  if(!Array.isArray(data?.time))return;
+  const now=Math.floor((Date.now()/1000+weather.utc_offset_seconds)/60);
+  const periods=[];
+  let covered=0;
+  for(const [i,time] of data.time.entries()){
+    const end=Date.parse(time+"Z")/60000-now;
+    const start=Math.max(0,end-15), until=Math.min(end,60);
+    if(start>=until)continue;
+    const rain=data.rain?.[i], showers=data.showers?.[i];
+    if(start!==covered||!Number.isFinite(rain)||!Number.isFinite(showers)||rain<0||showers<0)return;
+    periods.push({start,until,amount:rain+showers});
+    covered=until;
+  }
+  const wet=periods.filter(p=>p.amount>0);
+  if(covered!==60||!wet.length)return;
+  const peak=Math.max(2.5,...wet.map(p=>p.amount));
+  const bars=periods.map(p=>`<i style="flex:${p.until-p.start};height:${100*Math.sqrt(p.amount/peak)}%"></i>`).join("");
+  const summary=wet.map(p=>`${p.start} to ${p.until} minutes, ${Number(p.amount.toFixed(2))} mm per 15 minutes`).join(". ");
+  chart.setAttribute("aria-label","Rain in the next hour. "+summary);
+  chart.innerHTML=`<b><svg viewBox="0 0 16 20" fill="currentColor" aria-hidden="true"><path d="M8 0C7 3 1 9 1 13a7 7 0 0 0 14 0C15 9 9 3 8 0Z"/></svg>Rain</b>
+    <div><div>${bars}</div><span>Now</span><span>15m</span><span>30m</span><span>45m</span><span>60m</span></div>`;
+  chart.hidden=false;
+}
 function renderWeather(){
   if(!weather||!$("#weather"))return;
   const {current:c,daily:d,hourly:h}=weather;
@@ -188,11 +215,13 @@ function renderWeather(){
         <span class="highlow" id="weather-range">H:${Math.round(d.temperature_2m_max[0])}° &nbsp;L:${Math.round(d.temperature_2m_min[0])}°</span>
         <span id="weather-sun">${sunTimes}</span>
       </span>
-    </button><div class="hour-row" role="group" aria-label="Hourly forecast">
+    </button><div id="rain-hour" role="img" hidden></div>
+    <div class="hour-row" role="group" aria-label="Hourly forecast">
       ${btn("earlierHours","prev","Earlier hours","hour-nav")}
       <button data-act="forecast" class="hourly" aria-label="See seven-day forecast">${hours}</button>
       ${btn("laterHours","next","Later hours","hour-nav")}
     </div>`);
+  renderRain();
   const row=$(".hourly");
   row.onscroll=()=>{
     row.previousElementSibling.disabled=row.scrollLeft<=1;
@@ -710,6 +739,7 @@ document.addEventListener("visibilitychange",()=>{
   clock();sync();if(state&&!draft)refresh();
 });
 setInterval(clock,10000);
+setInterval(renderRain,60000);
 setInterval(sync,5000);
 setInterval(()=>{if(state&&!draft&&!document.hidden){refresh();renderCalendar()}},5*60*1000);
 
