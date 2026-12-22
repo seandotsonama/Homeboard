@@ -8,6 +8,7 @@ const widgets = {
   weather:["Weather","cloud","Current conditions and hourly forecast"],
   radar:["Radar","radar","Local precipitation and playback"],
   notes:["Notes","note","Shared, editable sticky notes"],
+  lights:["Lights","bulb","See and switch household lights"],
   timer:["Timer","timer","Two countdowns or alarms on this screen"],
   news:["Top stories","news","Headlines by topic from BBC News"],
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
@@ -16,9 +17,11 @@ const widgets = {
 };
 const pages={
   home:["Home","home"],calendar:widgets.calendar,music:["Music","music"],weather:["Weather","weather"],radar:widgets.radar,
-  cameras:["Cameras","camera"],notes:widgets.notes,timer:widgets.timer,news:["News","news"],settings:["Settings","gear"]
+  cameras:["Cameras","camera"],lights:widgets.lights,notes:widgets.notes,timer:widgets.timer,news:["News","news"],settings:["Settings","gear"]
 };
+const linkedPages=["music","calendar","lights"];
 const paths = {
+  bulb:'<path d="M9 17c0-3.5-4-4.2-4-9a7 7 0 0 1 14 0c0 4.8-4 5.5-4 9Z"/><path d="M9.5 20h5m-4 2.5h3"/>',
   people:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 4 5v1"/>',
   music:'<path d="M9 18V5l12-3v13M9 9l12-3"/><ellipse cx="5.5" cy="18.5" rx="3.5" ry="2.5"/><ellipse cx="17.5" cy="15.5" rx="3.5" ry="2.5"/>',
   menu:'<path d="M3 5.5h18M3 12h18M3 18.5h18"/>',
@@ -762,6 +765,74 @@ function memberTag(member,compact=false){
 }
 function memberLabels(members){
   return members.map(member=>`<div role="listitem" ${memberStyle(member)}>${memberTag(member,true)}<span>${safe(member.name)}</span></div>`).join("");
+}
+let lightStates, lightRead=0;
+const switching=new Set();
+function renderLights(){
+  const list=$("#lights .light-list");
+  if(!list)return;
+  const count=$("#lights .light-count");
+  if(!lightStates?.length){
+    count.textContent="";
+    const message=lightStates===undefined?"Checking lights…":lightStates===null?"Can’t reach lights. Retrying…":"No lights configured";
+    list.innerHTML=`<div class="empty">${message}</div>`;
+    return;
+  }
+  const online=lightStates.filter(light=>light.on!==null);
+  count.textContent=online.length===lightStates.length?`${online.filter(light=>light.on).length} of ${online.length} on`:
+    `${lightStates.length-online.length} offline`;
+  if(list.children.length!==lightStates.length||lightStates.some((light,i)=>list.children[i].dataset.name!==light.name)){
+    list.style.setProperty("--light-rows",Math.ceil(lightStates.length/2));
+    list.innerHTML=lightStates.map(({name})=>`<div class="light-row" data-name="${safe(name)}">
+      <span class="light-icon">${icon("bulb")}</span><span class="light-name">${safe(name)}</span>
+      <button data-light="${safe(name)}"><span></span><span class="switch"></span></button>
+    </div>`).join("");
+  }
+  lightStates.forEach(({name,on},i)=>{
+    const row=list.children[i],button=$("button",row),busy=switching.has(name);
+    row.classList.toggle("lit",on===true);
+    button.disabled=on===null;
+    button.setAttribute("aria-label",on===null?`${name}, offline`:name);
+    if(on===null){
+      button.removeAttribute("role");
+      button.removeAttribute("aria-checked");
+    }else{
+      button.setAttribute("role","switch");
+      button.setAttribute("aria-checked",on);
+    }
+    button.setAttribute("aria-busy",busy);
+    button.firstElementChild.textContent=busy?"…":on===null?"Offline":on?"On":"Off";
+    button.lastElementChild.hidden=on===null;
+  });
+}
+async function loadLights(){
+  if(!$("#lights")||document.hidden||switching.size)return;
+  const read=++lightRead;
+  let rows;
+  try{rows=await request("lights")}
+  catch{rows=lightStates?.map(light=>({...light,on:null}))||null}
+  if(read!==lightRead)return;
+  lightStates=rows;
+  renderLights();
+}
+async function switchLight(name){
+  const light=lightStates.find(item=>item.name===name);
+  if(draft||switching.has(name)||light.on===null)return;
+  lightRead++;
+  switching.add(name);
+  renderLights();
+  try{
+    const result=await request("lights",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name,on:!light.on})});
+    light.on=result.on;
+  }catch{
+    light.on=null;
+    notify(`Couldn’t confirm ${name}. Checking again…`);
+  }finally{
+    switching.delete(name);
+    renderLights();
+    if(light.on===null)loadLights();
+  }
 }
 let upcomingData, upcomingRefresh;
 function renderUpcoming(){
@@ -1624,6 +1695,13 @@ function renderBoard(){
   if(!view)applySizes();
   controls();
   renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();renderTimer();
+  if($("#lights")){
+    const expand=view?"":icon("next")+'<button class="open-lights" data-page="lights" aria-label="Open all lights"></button>';
+    updateWidget("lights",titleBar("lights",`<div class="pair"><span class="light-count"></span>${expand}</div>`)+
+      '<div class="light-list scroll"></div>');
+    renderLights();
+    if(draft&&!lightStates)loadLights();
+  }
   if($("#upcoming")){
     updateWidget("upcoming",titleBar("upcoming",icon("next")+
       '<button class="open-calendar" data-page="calendar" aria-label="Open full calendar"></button>')+
@@ -1790,8 +1868,8 @@ function openPage(page){
   panel.close();
   if(page===(board.dataset.view||"home"))return;
   stopRadar();
-  if(page==="music"||page==="calendar")history.replaceState(null,"",location.pathname+"#"+page);
-  else if(location.hash==="#music"||location.hash==="#calendar")history.replaceState(null,"",location.pathname);
+  if(linkedPages.includes(page))history.replaceState(null,"",location.pathname+"#"+page);
+  else if(linkedPages.includes(location.hash.slice(1)))history.replaceState(null,"",location.pathname);
   if(page==="home")delete board.dataset.view;else board.dataset.view=page;
   renderBoard();refresh();loadBlink();
   window.scrollTo(0,0);
@@ -1799,8 +1877,8 @@ function openPage(page){
 }
 window.addEventListener("hashchange",()=>{
   if(!state||draft||!["/","/display"].includes(location.pathname))return;
-  if(location.hash==="#music"||location.hash==="#calendar")openPage(location.hash.slice(1));
-  else if(board.dataset.view==="music"||board.dataset.view==="calendar")openPage("home");
+  if(linkedPages.includes(location.hash.slice(1)))openPage(location.hash.slice(1));
+  else if(linkedPages.includes(board.dataset.view))openPage("home");
 });
 document.addEventListener("click",async e=>{
   if(e.target.inputMode!=="none")$("#keyboard")?.remove();
@@ -1819,6 +1897,7 @@ document.addEventListener("click",async e=>{
     return updateTimers();
   }
   if(d.page)return openPage(d.page);
+  if(d.light)return switchLight(d.light);
   if(d.pick){
     if(picked&&picked!==d.pick)move(picked,d.pick);
     else {picked=picked?null:d.pick;controls()}
@@ -1907,6 +1986,7 @@ document.addEventListener("click",async e=>{
   }
 });
 function refresh(){
+  loadLights();
   loadUpcoming();
   loadCalendar();
   if($("#weather"))loadWeather();
@@ -1927,7 +2007,7 @@ async function sync(){
     if(!initial&&latest.topic!==state.topic)stories=[];
     if(!initial&&JSON.stringify(latest.place)!==JSON.stringify(state.place)){weather=null;zoom=8}
     state=latest;
-    if(initial&&location.hash==="#music"&&["/","/display"].includes(location.pathname))board.dataset.view="music";
+    if(initial&&linkedPages.includes(location.hash.slice(1))&&["/","/display"].includes(location.pathname))board.dataset.view=location.hash.slice(1);
     if(initial&&location.pathname==="/editor")startEdit();else {renderBoard();refresh()}
   }catch(error){
     if(!state)board.innerHTML='<div class="empty">Waiting for Homeboard…</div>';
@@ -1970,5 +2050,6 @@ if(savedTimer){
 setInterval(clock,10000);
 setInterval(renderRain,60000);
 setInterval(sync,5000);
+setInterval(()=>{if(!draft)loadLights()},10000);
 setInterval(()=>{if(state&&!draft&&!document.hidden){refresh();renderCalendar()}},5*60*1000);
 

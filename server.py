@@ -12,6 +12,7 @@ from xml.etree import ElementTree
 
 import blink_cameras
 import household_calendar
+import lights
 import sonos
 
 file = Path("/data/home.json")
@@ -109,7 +110,7 @@ def valid_changes(changes):
             if not 1 <= len(row) <= 3 or not (spare_third or abs(total - 12) <= .01):
                 return False
             for key, width in row:
-                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer", "upcoming") or not 3 <= width <= 12:
+                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer", "upcoming", "lights") or not 3 <= width <= 12:
                     return False
                 seen.add(key)
     return True
@@ -244,6 +245,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(403)
         if url.path == "/callback":
             return sonos.spotify_callback(self, parse_qs(url.query))
+        if url.path == "/api/lights":
+            return self.reply(lights.status())
         if url.path.startswith("/api/music/"):
             return sonos.dispatch(self, url.path.removeprefix("/api/music/"))
         args = parse_qs(url.query)
@@ -318,7 +321,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply({"error": "Submit this form from Homeboard."}, 403)
         if setup and not self.calendar_admin():
             return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
-        if not (browser or event or setup or self.path.startswith(("/api/blink/", "/api/music/"))):
+        if not (browser or event or setup or self.path == "/api/lights" or self.path.startswith(("/api/blink/", "/api/music/"))):
             return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -329,6 +332,13 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError()
         except ValueError:
             return self.reply({"error": "Invalid Homeboard request."}, 400)
+        if self.path == "/api/lights":
+            name, on = body.get("name"), body.get("on")
+            if not isinstance(name, str) or name not in lights.inventory or not isinstance(on, bool):
+                return self.reply({"error": "Choose a light and an on or off state."}, 400)
+            if lights.relay(name, on) is not on:
+                return self.reply({"error": "Could not confirm the light's state."}, 503)
+            return self.reply({"name": name, "on": on})
         if browser:
             button_id = body.get("id")
             if self.server.server_port != 8787 or not isinstance(button_id, str) or not re.fullmatch(
