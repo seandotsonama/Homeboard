@@ -17,7 +17,7 @@ file = Path("/data/home.json")
 state_lock = threading.Lock()
 initial = {
     "revision": 0,
-    "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4]]], "split": 50},
+    "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4], ["upcoming", 4]]], "split": 50},
     "place": {"name": "Bradenton, FL", "lat": 27.49893, "lon": -82.57482},
     "topic": "U.S.",
     "notes": [
@@ -27,8 +27,9 @@ initial = {
     ]
 }
 state = json.loads(file.read_text()) if file.exists() else initial
-if ("version" not in state["layout"] and
-        state["layout"]["rows"] == [initial["layout"]["rows"][0], [["news", 6], ["cameras", 6]]]):
+if ("version" not in state["layout"] and state["layout"]["rows"] in (
+        [initial["layout"]["rows"][0], [["news", 6], ["cameras", 6]]],
+        [initial["layout"]["rows"][0], [["timer", 4], ["cameras", 4]]])):
     state["layout"] = {**state["layout"], "rows": initial["layout"]["rows"]}
 feeds = {"U.S.": "world/us_and_canada", "World": "world", "Business": "business", "Technology": "technology", "Science": "science_and_environment"}
 cache = {}
@@ -99,7 +100,7 @@ def valid_changes(changes):
             if not 1 <= len(row) <= 3 or not (spare_third or abs(total - 12) <= .01):
                 return False
             for key, width in row:
-                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer") or not 3 <= width <= 12:
+                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer", "upcoming") or not 3 <= width <= 12:
                     return False
                 seen.add(key)
     return True
@@ -149,6 +150,8 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path.startswith("/api/music/"):
             return sonos.dispatch(self, url.path.removeprefix("/api/music/"))
         args = parse_qs(url.query)
+        if url.path == "/api/calendar/upcoming":
+            return self.reply(household_calendar.calendar_data(None))
         if url.path == "/api/calendar":
             try:
                 data = household_calendar.calendar_data(args.get("month", [""])[0])
@@ -210,26 +213,33 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        calendar = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
-        if (not self.valid_host() or not (self.calendar_admin() if calendar else self.path.startswith(("/api/blink/", "/api/music/"))) or
-                self.headers.get("Origin") != "http://" + self.headers["Host"] or
+        event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
+        setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/members", "/api/calendar/review")
+        if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"] or
                 self.headers.get_content_type() != "application/json"):
-            return self.reply({"error": "Open calendar setup on the host Mac." if calendar else
-                               "Open this control from Homeboard."}, 403)
+            return self.reply({"error": "Submit this form from Homeboard."}, 403)
+        if setup and not self.calendar_admin():
+            return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
+        if not (event or setup or self.path.startswith(("/api/blink/", "/api/music/"))):
+            return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= (16384 if calendar else 4096):
+            if not 0 < size <= (65536 if event else 16384 if setup else 4096):
                 raise ValueError()
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError()
         except ValueError:
             return self.reply({"error": "Invalid Homeboard request."}, 400)
-        if calendar:
+        if event or setup:
             try:
                 if self.path == "/api/calendar/google":
                     return self.reply({"url": household_calendar.login(body.get("installed"), self.headers["Host"])})
-                if self.path == "/api/calendar/twilio":
+                if self.path == "/api/calendar/events":
+                    household_calendar.add_event(body)
+                elif event:
+                    household_calendar.change_event(body, deleting=self.path.endswith("/delete"))
+                elif self.path == "/api/calendar/twilio":
                     household_calendar.configure_sms(body)
                 elif self.path == "/api/calendar/members":
                     household_calendar.configure_members(body)
@@ -239,6 +249,8 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError as reason:
                 return self.reply({"error": str(reason)}, 400)
             except OSError:
+                if event:
+                    return self.reply({"error": "Google Calendar could not confirm the change. Try again."}, 502)
                 return self.reply({"error": "Could not save calendar data on the host Mac."}, 500)
         if self.path.startswith("/api/music/"):
             return sonos.dispatch(self, self.path.removeprefix("/api/music/"), body)
