@@ -232,13 +232,15 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 .note b,.note span{width:100%;overflow:hidden;text-overflow:ellipsis}
 .note b{letter-spacing:-.02em;font-size:clamp(16px,min(4.8cqw,5.4cqh),27px);font-weight:660;white-space:nowrap;line-height:1.25;padding-right:1.1em}
 .note span{font-size:clamp(14px,min(4cqw,4.6cqh),23px);line-height:1.28;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:450;overflow-wrap:anywhere;color:#283c47}
-.note .member-tag{flex:none;max-width:calc(100% - 1.5em);font-size:clamp(13px,min(3.8cqw,4.3cqh),18px);color:inherit;white-space:nowrap;overflow:hidden}
+.note:has(.member-tag){display:grid;grid-template-columns:auto minmax(0,1fr);align-content:center;gap:.12em .62em;padding-block:.25em;min-height:min-content}
+.note .member-tag{grid-row:1/3;align-self:center;font-size:clamp(14px,min(4.3cqw,5.6cqh),24px)}
+.note small{font-size:clamp(13px,min(3.8cqw,4.3cqh),18px);padding-right:1.5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note:has(.member-tag) span{grid-column:2}
 .note:has(.member-tag) b{padding-right:0}
 #board[data-view] .note:has(.member-tag) b{white-space:normal;overflow-wrap:anywhere}
-.note-owner{display:flex;align-items:center;gap:.55em;flex-wrap:wrap;color:var(--muted);font-size:16px;margin-bottom:16px}
-.note-owner .member-tag{font-size:1em;overflow-wrap:anywhere}
+.note-owner{display:flex;align-items:center;gap:.55em;flex-wrap:wrap;color:var(--muted);font-size:16px;margin-bottom:16px;overflow-wrap:anywhere}
 .note .icon-pin{position:absolute;right:.74em;top:.72em;transform:rotate(25deg);color:var(--pen);width:1em;height:1em}
-.dark .note{background:color-mix(in srgb,var(--pen) 40%,var(--panel));border-left:4px solid var(--mark);color:var(--ink)}
+.dark .note{background:linear-gradient(#172d3b99,#172d3b99) var(--pen);border-left:4px solid var(--mark);color:var(--ink)}
 .dark .note span,.dark .note .icon-pin{color:var(--ink)}
 @container (max-height:330px){.note span{-webkit-line-clamp:1}.note{min-height:57px}.notes{gap:8px}}
 .select{position:relative;display:flex;align-items:center;justify-content:flex-end}
@@ -324,19 +326,23 @@ select{border:0;appearance:none;-webkit-appearance:none;font-weight:590;font-siz
 #board[data-view=calendar] .today-action{padding:0 1.2em;background:var(--soft);border-radius:2em}
 .new-event{margin-left:.5em;border-radius:2em}
 .calendar-members{display:flex;gap:.5em;flex:none;overflow:auto;padding:0 var(--pad) .3em;font-size:clamp(14px,1.05cqw,20px);scrollbar-width:thin}
-.calendar-members>div,.event-members label{display:flex;align-items:center;gap:.55em;border-radius:2em;background:color-mix(in srgb,var(--member) 18%,var(--panel));padding:.34em .85em .34em .4em;font-weight:570}
+#normal .calendar-members{flex:0 1 auto;justify-content:center;flex-wrap:wrap;max-height:4.2em;padding:0;font-size:clamp(14px,1.25vw,22px)}
+#normal .calendar-members:empty{display:none}
+.calendar-members>div,.event-members label{display:flex;align-items:center;gap:.55em;border-radius:2em;background:linear-gradient(#ffffffd1,#ffffffd1) var(--member);padding:.34em .85em .34em .4em;font-weight:570}
+.dark .calendar-members>div,.dark .event-members label{background-image:linear-gradient(#172d3bd1,#172d3bd1)}
 .calendar-members>div{flex:none;gap:.4em;padding:.15em .7em .15em .2em}
 .calendar-members .member-tag{font-size:max(11px,.75em)}
 .calendar-members span{max-width:16ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-:is(.calendar-members,.event-members,.cal-day,.upcoming-event) .member-tag{display:inline-grid;place-items:center;width:1.85em;height:1.85em;border-radius:50%;background:color-mix(in srgb,var(--member) 70%,#092638);color:white;flex:none;margin:0}
-:is(.calendar-members,.event-members,.cal-day,.upcoming-event) .member-tag::before{display:none}
+:is(.calendar-members,.event-members,.cal-day,.upcoming-event,.note,.note-owner) .member-tag{display:inline-grid;place-items:center;width:1.85em;height:1.85em;border-radius:50%;background:linear-gradient(#0926384d,#0926384d) var(--member);color:white;flex:none;margin:0}
+:is(.calendar-members,.event-members,.cal-day,.upcoming-event,.note,.note-owner) .member-tag::before{display:none}
 .upcoming-widget .icon-next{color:var(--accent);width:1.45em;height:1.45em}
 .upcoming-widget .widget-head{position:relative}
 .open-calendar{position:absolute;inset:0;width:100%;height:100%;border-radius:var(--radius) var(--radius) 0 0;outline-offset:-4px}
 .open-calendar:hover,.upcoming-event:hover{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 38%,transparent)}
 .upcoming-list{display:flex;flex:1;flex-direction:column;min-height:0;padding:0 min(3.6cqw,26px) min(2.5cqh,16px)}
 .upcoming-event{display:flex;align-items:center;gap:.62em;min-height:0;flex:1;max-height:28cqh;padding:0 .62em;position:relative;font-size:clamp(14px,min(4.45cqw,5.8cqh),36px);line-height:1.15;text-align:left}
-.upcoming-event:first-child{flex:1.12;background:color-mix(in srgb,var(--member) 10%,var(--panel));border-radius:calc(.63 * var(--radius))}
+.upcoming-event:first-child{flex:1.12;background:linear-gradient(#ffffffe6,#ffffffe6) var(--member);border-radius:calc(.63 * var(--radius))}
+.dark .upcoming-event:first-child{background-image:linear-gradient(#172d3be6,#172d3be6)}
 .upcoming-event:nth-child(n+3)::before{content:"";position:absolute;top:0;left:2.87em;right:.62em;height:1px;background:var(--line)}
 .upcoming-event .member-tag{font-size:.96em}
 .upcoming-event>span{display:grid;gap:.17em;min-width:0}
@@ -688,6 +694,8 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
 @media (max-width:900px){
   #shell{min-height:0;height:auto;padding:0 16px 24px}
   header{min-height:87px}
+  #normal:has(.calendar-members:not(:empty,[hidden])){flex-wrap:wrap;gap:10px;padding-block:12px}
+  #normal .calendar-members{order:2;flex-basis:100%}
   #editor{padding:16px 0;align-items:flex-start;flex-direction:column}
   .edit-intro p{max-width:none}
   .row{display:contents}
@@ -703,6 +711,8 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
 }
 @media (max-width:660px){
   #board{display:flex;flex-direction:column}
+  #normal:has(.calendar-members:not(:empty,[hidden])) .dateblock{display:contents}
+  #normal:has(.calendar-members:not(:empty,[hidden])) .date{order:1;flex:1 0 100%;flex-direction:row;justify-content:center;gap:.5em;margin:0;padding:0;border:0}
   .widget{height:clamp(318px,85vw,410px)}
   .date{margin-left:10px;padding-left:10px;gap:1px}
   .date strong,.date span{font-size:14px}
@@ -726,6 +736,10 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   #toast{width:max-content;max-width:88%}
 }
 @media (max-width:540px){#normal [data-act=fullscreen]{display:none}.date span{font-size:12px}.date strong{font-size:13px}#clock{font-size:31px}.date{margin-left:8px;padding-left:8px}#shell{padding-inline:12px}.edit-intro p{font-size:14px}.actions .admin{font-size:14px;padding:0 9px}}
+@media (max-width:430px){
+  #normal:has(.calendar-members:not(:empty,[hidden])) [data-act=menu]{font-size:0;width:44px;height:44px;padding:0;margin:0}
+  #normal:has(.calendar-members:not(:empty,[hidden])) [data-act=menu] svg{width:21px;height:21px}
+}
 @media (max-width:375px){#clock{font-size:27px}.date span{max-width:90px}.date strong{font-size:12px}#normal .actions{gap:3px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .cam-empty{flex:1;margin:0 var(--pad) var(--pad);padding:12px 5%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(8px,4cqh,20px);text-align:center;border-radius:calc(var(--radius)*.7);background:linear-gradient(125deg,var(--tint),var(--soft))}
