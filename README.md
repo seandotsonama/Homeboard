@@ -69,7 +69,7 @@ The grid includes Music. **Lights** has its own dock shortcut with a count of th
 | 📌 **Notes** | On the computer, tap **+** to write a note. Tap someone’s initials to assign it, choose **Pin to top** if needed, then tap **Save note**. Notes sent by text start with the sender’s initials. Tap any note on the frame to read it in full. |
 | 💡 **Lights** | See how many lights are on and tap a switch to change it. Homeboard checks the result with the Kasa device. An unreachable switch shows **Offline**. |
 | ⏲️ **Timer** | Choose a preset from 1 to 30 minutes or tap **+** for a custom countdown or alarm. Run two at once. **Test sound** previews the alert. |
-| 🌡️ **Thermostat & Fan** | **Climate** opens a placeholder. Temperature and fan controls are coming soon. |
+| 🌡️ **Thermostat & Fan** | Tap **Climate** to see the indoor temperature, humidity and Nest target. Tap **Cool** or **Heat** to switch modes and use **−** or **+** to adjust the target by 1°F. Release the **Living Room Fan** slider at **Off** or **1–6**. **Last sent** shows Bond’s setting, which can differ from the fan’s actual speed. |
 | 📷 **Blink cameras** | Check the time on a snapshot and tap it for a live view. Closing the viewer stops the stream. Each screen needs its own pairing. |
 | 🔜 **Up Next** | See the next four calendar events. The first one counts down during the last hour. Tap an event for that day’s agenda or the heading for the full calendar. |
 | 📆 **Calendar** | Tap a date to read the agenda. Open the full calendar to add an event and choose who it’s for. **Today** jumps back to the current month. |
@@ -123,6 +123,8 @@ Start with the dashboard on the host computer. Each connection is optional.
 | 📷 **Blink** | On the host Mac, open **Settings → Blink cameras** and sign in. Choose **Pair screen** there and in the frame’s camera widget. Enter the eight-digit code on the frame within two minutes. Anyone at a paired screen can view the cameras. |
 | 🎧 **Sonos & Spotify** | Open **Music → Connections** on the host Mac. For speakers that discovery misses, set `SONOS_HOSTS` to their comma-separated addresses before starting Compose. Playlists you pin are visible on every display. |
 | 💡 **Kasa** | [Lights](lights.py) reads `/data/lights.json` when the server starts. Each light’s name must match its device alias. Supply its `host` and `device` ID, plus `outlet` for a multi-outlet device. Keep this file in the private data volume. |
+| **Bond** | Open **Settings → Thermostat & Fan** on the host Mac. Enter the unit’s local IPv4 address and [Local Token](https://olibra.zendesk.com/hc/en-us/articles/360028751511--App-Find-Bond-Token-and-Account-code). If the unit has multiple ceiling fans, name the intended one **Living Room Fan** in Bond Home. Pairing checks the available commands without running the fan. |
+| **Google Nest** | On the same screen, expand **Set up thermostat**. Follow the [Device Access setup](https://developers.google.com/nest/device-access/get-started), register the redirect addresses shown, and select the Web application JSON. Authorize one thermostat. Use Google Home to leave Eco, Off or Heat • Cool before adjusting a target here. |
 
 ### 🖼️ Which settings follow the screen?
 

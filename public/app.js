@@ -10,7 +10,7 @@ const widgets = {
   notes:["Notes","note","Shared, editable sticky notes"],
   lights:["Lights","bulb","See and switch household lights"],
   timer:["Timer","timer","Two countdowns or alarms on this screen"],
-  climate:["Thermostat & Fan","thermometer","Temperature and fan controls coming soon"],
+  climate:["Thermostat & Fan","thermometer","Google Nest and Living Room Fan controls"],
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
   upcoming:["Up Next","list","Next four household calendar events"],
   calendar:["Calendar","calendar","Household events and notes by text"]
@@ -20,7 +20,7 @@ const pages={
   climate:["Climate","thermometer"],lights:widgets.lights,weather:["Weather","weather"],radar:widgets.radar,
   notes:widgets.notes,timer:widgets.timer,cameras:["Cameras","camera"],upcoming:widgets.upcoming,settings:["Settings","gear"]
 };
-const linkedPages=["music","calendar","lights","all"];
+const linkedPages=["music","calendar","lights","all","climate"];
 let beforeAll="home";
 const paths = {
   bulb:'<path d="M9 17c0-3.5-4-4.2-4-9a7 7 0 0 1 14 0c0 4.8-4 5.5-4 9Z"/><path d="M9.5 20h5m-4 2.5h3"/>',
@@ -39,6 +39,10 @@ const paths = {
   radar:'<circle cx="12" cy="12" r="9.6"/><path d="M16.8 10A5.2 5.2 0 1 1 14 7.2M12 12l6.6-6.6"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
   note:'<path d="M14 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8Zm0 0v-5a2 2 0 0 1 2-2h5M8 8h8m-8 4h3"/>',
   thermometer:'<path d="M14 13.5V5a3 3 0 0 0-6 0v8.5a5 5 0 1 0 6 0ZM11 8v9m7-12h2m-2 4h1"/><circle cx="11" cy="17.5" r="1" fill="currentColor"/>',
+  humidity:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',
+  cool:'<path d="M12 2v20M3.34 7l17.32 10m0-10L3.34 17M9 4l3 3 3-3m0 16-3-3-3 3M3.8 10.7l4.1-1.1-1.1-4.1m10.4 13-1.1-4.1 4.1-1.1M3.8 13.3l4.1 1.1-1.1 4.1m10.4-13-1.1 4.1 4.1 1.1"/>',
+  heat:'<path d="M11 2c5 3.5 2.5 8.5 5.5 9.3 1-1.4 1.2-3.1 1.2-3.1A9 9 0 0 1 20 14a8 8 0 0 1-16 0c0-5.5 6.4-7.5 7-12Z"/><path d="M12 13c-4 4-4 7 0 9 4-2 4-5 0-9Z"/>',
+  swap:'<path d="M3 8h17l-4-4M21 16H4l4 4"/>',
   fan:'<circle cx="12" cy="12" r="2"/>'+[0,90,180,270].map(a=>`<path transform="rotate(${a} 12 12)" d="M10.5 10.5C6 6.5 8.5 2 13 2c3 0 4 2.5 2.2 4.2-1.3 1.2-2.2 2-2.3 4"/>`).join(""),
   settings:'<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>',
   camera:'<rect x="2" y="5" width="13.5" height="14" rx="3"/><path d="m15.5 10 6-3.4v10.8l-6-3.4"/>',
@@ -172,7 +176,7 @@ function showKeyboard(field,host,numbers){
 function modal(title,body,kind=""){
   panel.className=kind;
   panel.innerHTML=`<div class="modal-head"><h2 id="panel-title">${safe(title)}</h2>${btn("close","close","Close","square soft")}</div>${body}`;
-  enableKeyboard(panel);
+  if(kind!=="climate-setup")enableKeyboard(panel);
   if(!panel.open)panel.showModal();
   panel.scrollTop=0;
   $("[autofocus]",panel)?.focus();
@@ -829,6 +833,181 @@ async function switchLight(name){
     renderLights();
     if(light.on===null)loadLights();
   }
+}
+const climatePost=(route,body)=>request("climate/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+let fanState, fanRead=0, fanPending=false;
+function showFan(speed,preview=false){
+  const fan=$("#climate .living-fan");
+  if(!fan)return;
+  const slider=$("input",fan),track=$(".fan-track",fan);
+  const ready=Number.isInteger(speed);
+  track.hidden=!ready||board.dataset.view==="all";
+  slider.disabled=fanPending||!ready;
+  if(!ready){
+    $("output",fan).textContent=fanState===undefined?"Checking Bond…":fanState===null?"Bond offline":"Set up on Mac";
+    return;
+  }
+  if(!preview)slider.value=speed;
+  slider.setAttribute("aria-valuetext",speed?"Speed "+speed:"Off");
+  track.style.setProperty("--fill",100*slider.valueAsNumber/slider.max+"%");
+  $$(".fan-stops span",fan).forEach((label,i)=>label.classList.toggle("chosen",i===speed));
+  $("output",fan).innerHTML=(preview?"Set to":fanPending?"Sending…":"Last sent")+" · <b>"+(speed?"Speed "+speed:"Off")+"</b>";
+}
+async function loadFan(){
+  const slider=$("#fan-speed");
+  if(!slider||document.hidden||fanPending||slider.matches(":active"))return;
+  const read=++fanRead;
+  let result;
+  try{result=await request("climate/fan")}catch{result=null}
+  if(read!==fanRead||slider.matches(":active"))return;
+  fanState=result;
+  showFan(fanState?.speed);
+}
+async function setFan(speed){
+  if(draft||fanPending||board.dataset.view==="all")return;
+  fanRead++;
+  fanPending=true;
+  showFan(speed);
+  try{
+    fanState=await climatePost("fan",{speed});
+    if(fanState.speed!==speed)notify("Bond hasn’t confirmed the new speed. Check the fan.");
+  }catch(error){fanState=null;notify(error.message)}
+  finally{fanPending=false;showFan(fanState?.speed)}
+}
+let nestState, nestRead=0, nestPending=false;
+function showNest(){
+  const nest=$("#climate .nest");
+  if(!nest)return;
+  if(!nestState?.mode){
+    nest.innerHTML=`<div class="nest-empty">Google Nest<small>${nestState===undefined?"Checking Nest…":nestState===null?"Nest unavailable":"Set up on Mac"}</small></div>`;
+    return;
+  }
+  const {inside,humidity,mode,target,canSwitch}=nestState;
+  const label={HEAT:"Heat",COOL:"Cool",HEATCOOL:"Heat • Cool",ECO:"Eco",OFF:"Off"}[mode]||"Unavailable";
+  const active=mode==="HEAT"||mode==="COOL";
+  const preview=board.dataset.view==="all";
+  const toggle=active&&canSwitch&&!preview;
+  const badge=active?icon(mode.toLowerCase())+label:label;
+  nest.dataset.mode=mode;
+  nest.innerHTML=`<div class="nest-room">
+      <small>Nest · Inside</small>
+      <div><strong aria-label="${inside} degrees Fahrenheit">${inside}°</strong>
+        ${humidity===null?"":`<small aria-label="Humidity ${humidity}%">${icon("humidity")}${humidity}%</small>`}</div>
+    </div>
+    <div class="nest-control">
+      ${toggle?`<button data-act="nestMode" aria-label="${label}, switch to ${mode==="HEAT"?"Cool":"Heat"}"><span>${badge}${icon("swap")}</span></button>`:`<span>${badge}</span>`}
+      ${active&&target!==null?`<div class="nest-target">
+        ${preview?"":btn("nestDown","minus","Lower Nest target by 1°F")}
+        <strong aria-label="Target ${target} degrees Fahrenheit">${target}°</strong>
+        ${preview?"":btn("nestUp","plus","Raise Nest target by 1°F")}
+      </div>`:preview?"":"<small>Check Google Home</small>"}
+    </div>`;
+  for(const button of $$("button",nest))button.disabled=nestPending;
+}
+async function loadNest(){
+  if(!$("#climate")||document.hidden||nestPending)return;
+  const read=++nestRead;
+  let next;
+  try{next=await request("climate/nest")}catch{next=null}
+  if(read!==nestRead||JSON.stringify(next)===JSON.stringify(nestState))return;
+  nestState=next;
+  showNest();
+}
+async function changeNest(action){
+  if(!nestState?.mode||draft||nestPending||board.dataset.view==="all")return;
+  const {mode,target}=nestState;
+  const toggle=action==="nestMode";
+  const goal=target+(action==="nestUp"?1:-1);
+  nestRead++;
+  nestPending=true;
+  showNest();
+  try{
+    nestState=await climatePost("nest",toggle?{mode,toggle}:{mode,target:goal});
+    if(toggle?nestState.mode===mode:nestState.target!==goal)notify("Nest hasn’t confirmed the change yet.");
+  }catch(error){notify(error.message);nestState=null}
+  finally{nestPending=false;showNest();if(!nestState)loadNest()}
+}
+function renderClimate(){
+  const full=board.dataset.view==="climate";
+  const controls=full?(onMac&&!screenOnly?btn("climateSetup","gear","Climate setup"):""):
+    '<button class="square soft" data-page="climate" aria-label="Expand climate controls">'+icon("full")+'</button>';
+  updateWidget("climate",titleBar("climate",controls)+`<div class="climate-controls">
+    <section class="nest" aria-label="Google Nest"></section>
+    <section class="living-fan">
+      <div class="fan-heading"><label for="fan-speed">${icon("fan")}Living Room Fan</label><output for="fan-speed"></output></div>
+      <div class="fan-track" hidden>
+        <div class="fan-stops" aria-hidden="true">${["Off",1,2,3,4,5,6].map(x=>`<span>${x}</span>`).join("")}</div>
+        <input type="range" id="fan-speed" min="0" max="6" step="1" disabled>
+      </div>
+    </section>
+  </div>`);
+  const slider=$("#fan-speed");
+  slider.oninput=()=>{fanRead++;showFan(slider.valueAsNumber,slider.valueAsNumber!==fanState?.speed)};
+  slider.onchange=()=>setFan(slider.valueAsNumber);
+  slider.onpointercancel=()=>showFan(fanState?.speed);
+  showFan(fanState?.speed);
+  showNest();
+}
+async function climateSetup(host="",result=""){
+  if(!onMac||screenOnly)return;
+  let config;
+  try{config=await request("climate/setup")}catch(error){notify(error.message);return}
+  const message={connected:"Google Nest connected.",limited:"Nest connected. This thermostat doesn’t report support for both Heat and Cool.",
+    selection:"Grant access to exactly one Nest thermostat and try again.",expired:"Sign-in expired or was cancelled. Start again.",
+    failed:"Could not connect. Check your Device Access project, permissions and thermostat connection."}[result];
+  const callback=location.origin+"/api/climate/callback";
+  const dashboard="http://127.0.0.1:8787/api/climate/callback";
+  modal("Climate setup",`<div class="calendar-setup">
+    ${message?`<p class="cal-result" role="status">${safe(message)}</p>`:""}
+    <form id="bond-form" method="dialog" autocomplete="off">
+      <h3>Living Room Fan</h3>
+      <details ${config.host||result?"":"open"}><summary>${config.host?"Paired · Reconnect fan":"Pair with Bond"}</summary>
+      <p>In Bond Home, tap <strong>Devices</strong> and select the fan or bridge. In its settings, tap <strong>Advanced → Local Token</strong> to copy the token. Connecting checks all six speeds without changing the fan.</p>
+      <label class="field">Bond IP address<input name="host" type="text" required value="${safe(config.host||host)}" placeholder="From Network Info"></label>
+      <label class="field">Local Token<input name="token" type="password" autocomplete="new-password" required></label>
+      <p class="form-error" role="alert"></p>
+      <div class="form-actions"><button class="primary">Connect fan</button></div></details>
+    </form>
+    <form id="nest-form" method="dialog" autocomplete="off">
+      <h3>Google Nest</h3>
+      <details ${!config.nest&&(config.host||result)?"open":""}><summary>${config.nest?"Paired · Reconnect Nest":"Set up thermostat"}</summary>
+      <p>1. Open the <a href="https://console.nest.google.com/device-access" target="_blank" rel="noopener">Device Access Console</a> with the personal Google account that controls Nest. Google charges a one-time, nonrefundable US$5 registration fee if you haven’t registered.</p>
+      <p>2. In Google Cloud, enable the <a href="https://console.cloud.google.com/apis/library/smartdevicemanagement.googleapis.com" target="_blank" rel="noopener">Smart Device Management API</a>. Set up Google Auth Platform, choose External and add your Google account as a test user if in Testing. Testing access expires after seven days.</p>
+      <p>3. Create a <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Web application OAuth client</a>. Add ${callback===dashboard?"this authorized redirect URI":"both authorized redirect URIs on separate rows"} and download the client JSON to this Mac.
+      <code>${safe(callback)}</code>${callback===dashboard?"":`<code>${dashboard}</code>`}</p>
+      <p>4. Create a Device Access project with that client ID. Leave events disabled. Copy the Device Access Project ID here and select the downloaded file. At sign-in, allow access to one thermostat.</p>
+      <label class="field">Device Access Project ID<input name="project" type="text" required></label>
+      <label class="field">Web application JSON<input name="client" type="file" accept=".json,application/json" required></label>
+      <p class="form-error" role="alert"></p>
+      <div class="form-actions"><button class="primary">Connect Nest</button></div></details>
+    </form></div>`,"climate-setup");
+  $("#bond-form").onsubmit=async e=>{
+    e.preventDefault();
+    const form=e.currentTarget;
+    e.submitter.disabled=true;
+    try{
+      const data=new FormData(form);
+      fanState=await climatePost("bond",{host:data.get("host").trim(),token:data.get("token").trim()});
+      fanRead++;
+      form.reset();
+      if(form.isConnected)panel.close();
+      showFan(fanState.speed);
+      notify("Living Room Fan connected.");
+    }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
+  };
+  $("#nest-form").onsubmit=async e=>{
+    e.preventDefault();
+    const form=e.currentTarget;
+    e.submitter.disabled=true;
+    try{
+      const {web}=JSON.parse(await form.elements.client.files[0].text());
+      const {url}=await climatePost("google",{project:form.elements.project.value.trim(),web});
+      if(form.isConnected)location.assign(url);
+    }catch(error){
+      $(".form-error",form).textContent=error instanceof SyntaxError?"Select the JSON file from Google Cloud.":error.message;
+      e.submitter.disabled=false;
+    }
+  };
 }
 async function loadMusicPreview(){
   const preview=$("#music-preview .now-playing");
@@ -1724,6 +1903,7 @@ function renderSettings(){
       <button data-act="location">${icon("location")}Weather location<small>${safe(state.place.name)}</small>${icon("next")}</button>
       <button data-act="calendarMembers">${icon("people")}User management<small>Phone numbers &amp; colors</small>${icon("next")}</button>
       ${onMac?`<a href="/calendar-setup">${icon("calendar")}Household calendar${icon("next")}</a>`:""}
+      ${onMac?`<a href="/climate-setup">${icon("thermometer")}Thermostat &amp; Fan${icon("next")}</a>`:""}
       ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
     </section>`}
   </div>`;
@@ -1802,9 +1982,7 @@ function renderBoard(){
   if(!view)applySizes();
   controls();
   renderWeather();renderNotes();renderCameras();renderCalendar();renderTimer();
-  if($("#climate")){
-    updateWidget("climate",titleBar("climate")+`<div class="empty">${icon("fan")}Controls coming soon</div>`);
-  }
+  if($("#climate"))renderClimate();
   if(all)updateWidget("music-preview",titleBar("music")+'<div class="now-playing">Checking Sonos…</div>');
   if($("#lights")){
     const expand=view?"":icon("next")+'<button class="open-lights" data-page="lights" aria-label="Open all lights"></button>';
@@ -2091,6 +2269,8 @@ document.addEventListener("click",async e=>{
     case "edit":startEdit();break;
     case "widgets":chooser();break;
     case "reset":revise(()=>draft=structuredClone(defaults));break;
+    case "climateSetup":climateSetup();break;
+    case "nestMode":case "nestDown":case "nestUp":changeNest(d.act);break;
     case "undo":if(past.length){future.push(draft);draft=past.pop();renderBoard()}break;
     case "redo":if(future.length){past.push(draft);draft=future.pop();renderBoard()}break;
     case "cancel":endEdit();break;
@@ -2100,6 +2280,8 @@ document.addEventListener("click",async e=>{
   }
 });
 function refresh(){
+  loadFan();
+  loadNest();
   if(!lightStates||$("#lights"))loadLights();
   loadMusicPreview();
   loadUpcoming();
@@ -2136,8 +2318,15 @@ async function sync(){
 }
 const openingSetup=location.pathname==="/calendar-setup", openingMembers=location.pathname==="/calendar-members";
 if(openingMembers)board.dataset.view="settings";
+if(location.pathname==="/climate-setup")board.dataset.view="climate";
 if(openingSetup||location.hash==="#calendar")board.dataset.view="calendar";
 clock();appearance();sync().then(()=>{
+  if(location.pathname==="/climate-setup"){
+    const host=location.hash.slice(1);
+    const result=new URLSearchParams(location.search).get("nest");
+    history.replaceState(null,"","/#climate");
+    climateSetup(host,result);
+  }
   if(openingMembers){
     history.replaceState(null,"","/");
     calendarMembers();
@@ -2170,6 +2359,8 @@ if(savedTimer){
 setInterval(clock,10000);
 setInterval(renderRain,60000);
 setInterval(sync,5000);
+setInterval(()=>{if(!draft)loadFan()},5000);
+setInterval(()=>{if(!draft)loadNest()},30000);
 setInterval(()=>{if(!draft){loadLights();loadMusicPreview()}},10000);
 setInterval(()=>{if(state&&!draft&&!document.hidden){refresh();renderCalendar()}},5*60*1000);
 

@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 import blink_cameras
+import climate
 import household_calendar
 import lights
 import sonos
@@ -236,7 +237,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def log_request(self, code="-", size="-"):
-        if not self.path.startswith(("/api/blink/", "/api/music/", "/api/calendar", "/callback", "/?")):
+        if not self.path.startswith(("/api/blink/", "/api/music/", "/api/calendar", "/api/climate/", "/callback", "/?")):
             super().log_request(code, size)
 
     def reply(self, data, status=200, cookie=None):
@@ -252,7 +253,7 @@ class Handler(SimpleHTTPRequestHandler):
     def valid_host(self):
         return self.headers.get("Host", "").split(":")[0] in {"127.0.0.1", "localhost", "100.84.124.11"}
 
-    def calendar_admin(self):
+    def local_admin(self):
         return self.server.server_port == 8788 and re.fullmatch(
             r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", self.headers["Host"])
 
@@ -271,13 +272,33 @@ class Handler(SimpleHTTPRequestHandler):
             return sonos.spotify_callback(self, parse_qs(url.query))
         if url.path == "/api/lights":
             return self.reply(lights.status())
+        if url.path in ("/api/climate/fan", "/api/climate/nest"):
+            fan = url.path.endswith("/fan")
+            try:
+                return self.reply(climate.fan() if fan else climate.nest())
+            except (ValueError, OSError):
+                return self.reply({"error": "Bond is unavailable." if fan else "Nest is unavailable."}, 503)
+        if url.path in ("/climate-setup", "/api/climate/setup", "/api/climate/callback"):
+            if not self.local_admin():
+                return self.reply({"error": "Open climate setup on the host Mac."}, 403)
+            if url.path == "/api/climate/setup":
+                return self.reply({"host": climate.settings.get("bond", {}).get("host", ""),
+                                   "nest": "nest" in climate.settings})
+            if url.path == "/api/climate/callback":
+                status = climate.finish_login(parse_qs(url.query), self.headers["Host"])
+                self.send_response(303)
+                self.send_header("Location", "/climate-setup?nest=" + status)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            self.path = "/index.html"
+            return super().do_GET()
         if url.path.startswith("/api/music/"):
             return sonos.dispatch(self, url.path.removeprefix("/api/music/"))
         args = parse_qs(url.query)
         if url.path == "/api/calendar/members":
             if not self.member_editor():
                 return self.reply({"error": "Open User management from Homeboard Settings."}, 403)
-            return self.reply(household_calendar.member_settings(local=self.calendar_admin()))
+            return self.reply(household_calendar.member_settings(local=self.local_admin()))
         if url.path == "/api/calendar/upcoming":
             return self.reply(household_calendar.calendar_data(None))
         if url.path == "/api/calendar":
@@ -287,7 +308,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply({"error": "Choose a valid calendar month."}, 400)
             return self.reply(data)
         if url.path in ("/api/calendar/setup", "/calendar-setup", "/calendar-members") or (url.path == "/" and "state" in args):
-            if not self.calendar_admin():
+            if not self.local_admin():
                 return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
             if url.path == "/api/calendar/setup":
                 return self.reply(household_calendar.setup_data())
@@ -339,15 +360,17 @@ class Handler(SimpleHTTPRequestHandler):
         browser = self.path in ("/api/browser-settings", "/api/android-settings", "/api/sleep-settings", "/api/frame-volume")
         event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
         members = self.path == "/api/calendar/members"
-        setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/review")
+        setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/review",
+                              "/api/climate/bond", "/api/climate/google")
+        controls = self.path in ("/api/climate/fan", "/api/climate/nest")
         if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"] or
                 self.headers.get_content_type() != "application/json"):
             return self.reply({"error": "Submit this form from Homeboard."}, 403)
-        if setup and not self.calendar_admin():
-            return self.reply({"error": "Open calendar setup on the host Mac."}, 403)
+        if setup and not self.local_admin():
+            return self.reply({"error": "Open setup on the host Mac."}, 403)
         if members and not self.member_editor():
             return self.reply({"error": "Open User management from Homeboard Settings."}, 403)
-        if not (browser or event or members or setup or self.path == "/api/lights" or self.path.startswith(("/api/blink/", "/api/music/"))):
+        if not (browser or event or members or setup or controls or self.path == "/api/lights" or self.path.startswith(("/api/blink/", "/api/music/"))):
             return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -358,6 +381,19 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError()
         except ValueError:
             return self.reply({"error": "Invalid Homeboard request."}, 400)
+        if controls or self.path in ("/api/climate/bond", "/api/climate/google"):
+            try:
+                if self.path == "/api/climate/google":
+                    return self.reply({"url": climate.login(body, self.headers["Host"])})
+                if self.path == "/api/climate/bond":
+                    return self.reply(climate.pair_fan(body))
+                return self.reply(climate.fan(body) if self.path.endswith("/fan") else climate.nest(body))
+            except ValueError as reason:
+                return self.reply({"error": str(reason)}, 400)
+            except OSError:
+                if self.path.endswith("/nest"):
+                    return self.reply({"error": "Could not confirm the Nest setting. Check Google Home."}, 503)
+                return self.reply({"error": "Could not confirm the fan setting. Check Bond Home."}, 503)
         if self.path == "/api/lights":
             name, on = body.get("name"), body.get("on")
             if not isinstance(name, str) or name not in lights.inventory or not isinstance(on, bool):
