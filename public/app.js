@@ -836,43 +836,57 @@ async function switchLight(name){
 }
 const climatePost=(route,body)=>request("climate/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 let fanState, fanRead=0, fanPending=false;
-function showFan(speed,preview=false){
+function showFan(active){
   const fan=$("#climate .living-fan");
   if(!fan)return;
-  const slider=$("input",fan),track=$(".fan-track",fan);
-  const ready=Number.isInteger(speed);
-  track.hidden=!ready||board.dataset.view==="all";
+  const slider=$("#fan-speed",fan),track=$(".fan-track",fan),light=$("#fan-light",fan);
+  const speed=active===slider?slider.valueAsNumber:fanState?.speed;
+  const brightness=active===light?light.valueAsNumber:fanState?.brightness;
+  const ready=Number.isInteger(speed),dimmable=Number.isInteger(brightness),grid=board.dataset.view==="all";
+  track.hidden=!ready||grid;
   slider.disabled=fanPending||!ready;
+  $(".fan-light",fan).hidden=!dimmable;
+  light.hidden=grid;
+  light.disabled=fanPending||!dimmable;
+  if(dimmable){
+    if(active!==light)light.value=brightness;
+    light.style.setProperty("--pct",brightness+"%");
+    light.setAttribute("aria-valuetext",brightness?brightness+"%":"Off, 0%");
+    $("output[for=fan-light]",fan).textContent=brightness+"%";
+  }
+  const output=$("output[for=fan-speed]",fan);
   if(!ready){
-    $("output",fan).textContent=fanState===undefined?"Checking Bond…":fanState===null?"Bond offline":"Set up on Mac";
+    output.textContent=fanState===undefined?"Checking Bond…":fanState===null?"Bond offline":"Set up on Mac";
     return;
   }
-  if(!preview)slider.value=speed;
+  if(active!==slider)slider.value=speed;
   slider.setAttribute("aria-valuetext",speed?"Speed "+speed:"Off");
   track.style.setProperty("--fill",100*slider.valueAsNumber/slider.max+"%");
   $$(".fan-stops span",fan).forEach((label,i)=>label.classList.toggle("chosen",i===speed));
-  $("output",fan).innerHTML=(preview?"Set to":fanPending?"Sending…":"Last sent")+" · <b>"+(speed?"Speed "+speed:"Off")+"</b>";
+  const label=active===slider&&speed!==fanState.speed?(fanPending?"Sending…":"Set to"):"Last sent";
+  output.innerHTML=label+" · <b>"+(speed?"Speed "+speed:"Off")+"</b>";
 }
 async function loadFan(){
-  const slider=$("#fan-speed");
-  if(!slider||document.hidden||fanPending||slider.matches(":active"))return;
+  const fan=$("#climate .living-fan");
+  if(!fan||document.hidden||fanPending||$("input:active",fan))return;
   const read=++fanRead;
   let result;
   try{result=await request("climate/fan")}catch{result=null}
-  if(read!==fanRead||slider.matches(":active"))return;
+  if(read!==fanRead||$("input:active",fan))return;
   fanState=result;
-  showFan(fanState?.speed);
+  showFan();
 }
-async function setFan(speed){
+async function setFan(slider){
   if(draft||fanPending||board.dataset.view==="all")return;
+  const {name,valueAsNumber:value}=slider;
   fanRead++;
   fanPending=true;
-  showFan(speed);
+  showFan(slider);
   try{
-    fanState=await climatePost("fan",{speed});
-    if(fanState.speed!==speed)notify("Bond hasn’t confirmed the new speed. Check the fan.");
+    fanState=await climatePost("fan",{[name]:value});
+    if(fanState[name]!==value)notify("Bond hasn’t confirmed the new "+name+". Check Bond Home.");
   }catch(error){fanState=null;notify(error.message)}
-  finally{fanPending=false;showFan(fanState?.speed)}
+  finally{fanPending=false;showFan();if(!fanState)loadFan()}
 }
 let nestState, nestRead=0, nestPending=false;
 function showNest(){
@@ -937,15 +951,21 @@ function renderClimate(){
       <div class="fan-heading"><label for="fan-speed">${icon("fan")}Living Room Fan</label><output for="fan-speed"></output></div>
       <div class="fan-track" hidden>
         <div class="fan-stops" aria-hidden="true">${["Off",1,2,3,4,5,6].map(x=>`<span>${x}</span>`).join("")}</div>
-        <input type="range" id="fan-speed" min="0" max="6" step="1" disabled>
+        <input type="range" id="fan-speed" name="speed" min="0" max="6" step="1" disabled>
+      </div>
+      <div class="fan-light" hidden>
+        <label for="fan-light">${icon("bulb")}Fan light</label>
+        <input type="range" class="track" id="fan-light" name="brightness" min="0" max="100" step="1" disabled>
+        <output for="fan-light"></output>
       </div>
     </section>
   </div>`);
-  const slider=$("#fan-speed");
-  slider.oninput=()=>{fanRead++;showFan(slider.valueAsNumber,slider.valueAsNumber!==fanState?.speed)};
-  slider.onchange=()=>setFan(slider.valueAsNumber);
-  slider.onpointercancel=()=>showFan(fanState?.speed);
-  showFan(fanState?.speed);
+  for(const slider of $$("#climate input")){
+    slider.oninput=()=>{fanRead++;showFan(slider)};
+    slider.onchange=()=>setFan(slider);
+    slider.onpointercancel=()=>showFan();
+  }
+  showFan();
   showNest();
 }
 async function climateSetup(host="",result=""){
@@ -991,7 +1011,7 @@ async function climateSetup(host="",result=""){
       fanRead++;
       form.reset();
       if(form.isConnected)panel.close();
-      showFan(fanState.speed);
+      showFan();
       notify("Living Room Fan connected.");
     }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
   };
