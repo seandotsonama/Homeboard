@@ -36,11 +36,28 @@ class ClimateTest(unittest.TestCase):
                                                   ("/v2/devices/1/actions/TurnOff", {})])
 
     @patch("climate.bond")
+    def test_light_changes_leave_fan_speed_alone_and_off_hides_remembered_brightness(self, bond):
+        climate.settings["bond"] = {"id": "1", "unit": "test"}
+        unit = {"bondid": "test"}
+        bond.side_effect = [unit, None, {"power": 0, "speed": 3, "light": 1, "brightness": 100},
+                            unit, {"power": 1, "speed": 3, "light": 1, "brightness": 100},
+                            unit, None, {"power": 1, "speed": 3, "light": 0, "brightness": 100}]
+        self.assertEqual(climate.fan({"brightness": 100}), {"speed": 0, "brightness": 100})
+        self.assertEqual(climate.fan(), {"speed": 3, "brightness": 100})
+        self.assertEqual(climate.fan({"brightness": 0}), {"speed": 3, "brightness": 0})
+        self.assertEqual([c.args[1:] for c in bond.call_args_list if len(c.args) == 3],
+                         [("/1/actions/SetBrightness", {"argument": 100}), ("/1/actions/TurnLightOff", {})])
+
+    @patch("climate.bond")
     def test_invalid_slider_values_never_reach_bond(self, bond):
         climate.settings["bond"] = {"id": "1"}
         for invalid in (-1, 7, True, 1.5, "1", None):
             with self.assertRaises(ValueError):
                 climate.fan({"speed": invalid})
+        for body in ({"brightness": -1}, {"brightness": 101}, {"brightness": False}, {"brightness": 0.5},
+                     {"brightness": "30"}, {"brightness": 50, "speed": 1}):
+            with self.assertRaises(ValueError):
+                climate.fan(body)
         bond.assert_not_called()
 
     @patch("climate.exchange")

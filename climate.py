@@ -58,12 +58,18 @@ def bond(config, path, command=None):
 
 def fan_state(config):
     data = bond(config, "/" + config["id"] + "/state")
-    if data.get("power") == 0:
-        return {"speed": 0}
     speed = data.get("speed")
-    if data.get("power") != 1 or type(speed) is not int or not 1 <= speed <= 6:
+    if data.get("power") == 0:
+        speed = 0
+    elif data.get("power") != 1 or type(speed) is not int or not 1 <= speed <= 6:
         raise OSError()
-    return {"speed": speed}
+    result = {"speed": speed}
+    brightness = data.get("brightness")
+    if data.get("light") == 0 and "brightness" in data:
+        result["brightness"] = 0
+    elif data.get("light") == 1 and type(brightness) is int and 1 <= brightness <= 100:
+        result["brightness"] = brightness
+    return result
 
 
 def pair_fan(body):
@@ -110,17 +116,20 @@ def fan(body=None):
                 return {"connected": False}
             raise ValueError("Connect the fan on the host Mac first.")
         if body is not None:
-            speed = body.get("speed")
-            if body.keys() != {"speed"} or type(speed) is not int or not 0 <= speed <= 6:
-                raise ValueError("Choose Off or speed 1 through 6.")
+            if body.keys() == {"brightness"}:
+                value = body["brightness"]
+                if type(value) is not int or not 0 <= value <= 100:
+                    raise ValueError("Choose a light brightness from 0 to 100%.")
+                action = "SetBrightness" if value else "TurnLightOff"
+            else:
+                value = body.get("speed")
+                if body.keys() != {"speed"} or type(value) is not int or not 0 <= value <= 6:
+                    raise ValueError("Choose Off or speed 1 through 6.")
+                action = "SetSpeed" if value else "TurnOff"
         if bond(config, "/v2/sys/version").get("bondid") != config["unit"]:
             raise ValueError("The Bond address changed. Reconnect the fan on the host Mac.")
         if body is not None:
-            path = "/" + config["id"] + "/actions/"
-            if speed:
-                bond(config, path + "SetSpeed", {"argument": speed})
-            else:
-                bond(config, path + "TurnOff", {})
+            bond(config, "/" + config["id"] + "/actions/" + action, {"argument": value} if value else {})
         return fan_state(config)
 
 
