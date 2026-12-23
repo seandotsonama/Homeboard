@@ -94,8 +94,9 @@ def valid_changes(changes):
                 return False
             if "id" in note and not re.fullmatch(r"[0-9a-f]{64}", note["id"]):
                 return False
-            if not (isinstance(note["title"], str) and 1 <= len(note["title"].strip()) <= 65 and
-                    isinstance(note["text"], str) and len(note["text"]) <= 1600 and
+            title, text = note["title"], note["text"]
+            if not (isinstance(title, str) and title.strip() and isinstance(text, str) and
+                    len(title + ("\n" + text if text else "")) <= 1666 and
                     note["color"] in ("yellow", "mint", "blue", "rose", "lilac") and isinstance(note["pinned"], bool)):
                 return False
     if "layout" in changes:
@@ -143,13 +144,9 @@ def add_text_notes(pending):
         incoming = []
         for key in list(remaining)[:100 - len(notes)]:
             item = remaining.pop(key)
-            content = item["content"]
-            first = content.splitlines()[0]
-            cut = len(first) if len(first) <= 65 else first.rfind(" ", 0, 66)
-            if cut < 1:
-                cut = 65
+            title, _, text = item["content"].partition("\n")
             member = item["member"]
-            incoming.append({"id": key, "title": content[:cut], "text": content[cut:].lstrip(),
+            incoming.append({"id": key, "title": title, "text": text,
                              "member": member, "pinned": False, "color": sticky_colors[member["color"]] if member else "yellow"})
         if incoming:
             combined = sorted(incoming + notes, key=lambda n: not n["pinned"])
