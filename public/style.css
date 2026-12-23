@@ -469,6 +469,7 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 .cal-day span{display:grid;place-items:center;position:relative;width:1.68em;height:1.68em;border-radius:50%;flex-shrink:0}
 .cal-day[aria-current] span{background:var(--button);color:var(--onbutton);font-weight:650}
 .cal-day small,.cal-day em{display:none}
+.month:not(.with-entries) .cal-day small.range:first-of-type{display:block;position:absolute;bottom:0;left:2px;width:calc(100% * var(--span) - 4px);height:3px;border-radius:3px;background:var(--member);font-size:0;pointer-events:none;z-index:1}
 .day-dots{position:absolute;right:-.19em;top:.08em;display:grid;gap:.1em}
 .day-dots i{width:.32em;height:.32em;border-radius:50%}
 .member-tag{display:inline-flex;align-items:center;gap:.46em;width:fit-content;max-width:100%;margin-right:.55em;font-size:.86em;font-style:normal;font-weight:650;color:var(--ink)}
@@ -481,6 +482,8 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 #member-form>.subtle{line-height:1.5;margin-bottom:18px}
 .member-row{min-width:0;margin:0 0 14px;padding:18px;display:grid;grid-template-columns:1fr 1fr auto;gap:15px;align-items:end;border:1px solid var(--line);border-radius:18px}
 .member-row .field{margin:0;min-width:0}
+.member-emails,.clear-emails{grid-column:1/-1}
+.clear-emails{font-size:15px}
 .member-row input::placeholder{color:var(--muted);opacity:1}
 .member-row button{margin-bottom:7px;color:var(--muted)}
 .member-row button:hover{color:#cf493d}
@@ -516,13 +519,14 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 .calendar-setup a,.calendar-setup summary{color:var(--accent);cursor:pointer}
 .calendar-setup summary{margin-bottom:14px;font-size:15px;font-weight:600}
 .cal-result{padding:12px;border-radius:12px;background:var(--tint)}
-#board[data-view=calendar] .widget-head{height:clamp(57px,10cqh,94px)}
+#board[data-view=calendar] .widget-head{height:auto;min-height:clamp(57px,10cqh,94px);padding-block:6px;flex-wrap:wrap;column-gap:clamp(10px,2cqw,40px)}
 #board[data-view=calendar] .widget-title,.agenda .modal-head h2,.event-panel .modal-head h2{font:500 clamp(26px,2.1vw,42px)/1.18 Georgia,serif;letter-spacing:-.025em}
 #board[data-view=calendar] .widget-title svg{display:none}
 #board[data-view=calendar] .pair button{min-width:42px;min-height:42px}
 #board[data-view=calendar] .today-action{padding:0 1.2em;background:var(--soft);border-radius:2em}
 .new-event{margin-left:.5em;border-radius:2em}
-.calendar-members{display:flex;gap:.5em;flex:none;overflow:auto;padding:0 var(--pad) .3em;font-size:clamp(14px,1.05cqw,20px);scrollbar-width:thin}
+.calendar-members{display:flex;gap:.5em;overflow:auto;font-size:clamp(14px,1.05cqw,20px);scrollbar-width:thin}
+.widget-head .calendar-members{margin-left:auto;justify-content:flex-end;flex-wrap:wrap;max-width:100%;max-height:4.2em}
 #normal .calendar-members{flex:0 1 auto;justify-content:center;flex-wrap:wrap;max-height:4.2em;padding:0;font-size:clamp(14px,1.25vw,22px)}
 #normal .calendar-members:empty{display:none}
 .calendar-members>div,.event-members label{display:flex;align-items:center;gap:.55em;border-radius:2em;background:linear-gradient(#ffffffd1,#ffffffd1) var(--member);padding:.34em .85em .34em .4em;font-weight:570}
@@ -602,18 +606,18 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
   .with-entries b{justify-self:end;padding-right:.7em;font:500 clamp(19px,min(2.1cqw,4cqh),38px) Georgia,serif;color:var(--ink)}
   .with-entries>:not(b){border-top:1px solid var(--line);width:100%;height:100%}
   .with-entries>:not(b):not(:nth-child(7n+1)){border-left:1px solid var(--line)}
-  .with-entries .cal-day{container:date / size;--inset:5px;border-radius:0;justify-content:flex-start;align-items:end;padding:4px var(--inset);overflow:visible}
-  .with-entries .cal-day:has(.range){z-index:1}
+  .with-entries .cal-day{container:date / size;--inset:5px;--wash:#ffffff9e;border-radius:0;justify-content:flex-start;align-items:end;padding:4px var(--inset);overflow:visible}
+  .dark .with-entries .cal-day{--wash:#172d3ba6}
   .with-entries .cal-day span{font-size:clamp(15px,min(11cqw,19cqh),26px);font-weight:580;margin-right:.15em}
   .with-entries .cal-day[aria-current] span{background:#cf4728;color:white}
-  .with-entries .cal-day small{flex:none;width:100%;text-align:left;border-radius:2em;font-size:clamp(13px,min(8.8cqw,13.2cqh),21px);line-height:1.52;font-weight:590;padding:0 .55em;background:color-mix(in srgb,var(--member) 34%,var(--panel))}
+  .with-entries .cal-day small{flex:none;width:100%;text-align:left;border-radius:2em;font-size:clamp(13px,min(8.8cqw,13.2cqh),21px);line-height:1.52;font-weight:590;padding:0 .55em;background:linear-gradient(var(--wash),var(--wash)) var(--member)}
   .with-entries .cal-day small:has(.member-tag){padding-left:.22em}
   .with-entries .cal-day .member-tag{font-size:.77em;width:1.58em;height:1.58em;margin-right:.45em;vertical-align:.08em}
   .cal-day time{font-size:.9em;font-weight:510;margin-right:.15em}
   .with-entries .cal-day small:first-of-type{display:block}
   .with-entries .cal-day small:empty{visibility:hidden}
   .with-entries .cal-day small:empty::before{content:"–"}
-  .with-entries .cal-day small.range{align-self:start;position:relative;pointer-events:none;z-index:1;width:calc((100% + var(--inset) * 2 + 1px) * var(--span) - var(--inset) * 2 - 1px);background:color-mix(in srgb,var(--member) 46%,var(--panel))}
+  .with-entries .cal-day small.range{align-self:start;position:relative;pointer-events:none;z-index:1;width:calc((100% + var(--inset) * 2 + 1px) * var(--span) - var(--inset) * 2 - 1px)}
   .with-entries .cal-day em{display:block;position:absolute;top:.65em;left:.7em;font-size:clamp(13px,9cqw,19px);font-style:normal;font-weight:600;color:var(--accent)}
   .with-entries .day-dots,.with-entries+.cal-next{display:none}
 }
@@ -630,13 +634,23 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
   .with-entries .cal-day small:first-of-type{display:none}
   .with-entries .day-dots{display:grid}
 }
+@container calendar (max-width:1080px){
+  #board[data-view=calendar] .widget-head{column-gap:10px}
+  #board[data-view=calendar] .pair{gap:4px}
+  #board[data-view=calendar] .today-action{padding-inline:.65em}
+  .with-entries .cal-day{--inset:3px}
+  .with-entries .cal-day small{font-size:12px}
+}
+@container calendar (max-width:940px){
+  #board[data-view=calendar] .pair{order:1;margin-left:auto}
+}
 @container calendar (max-width:619px){
   #board[data-view=calendar] .widget-title{font-size:clamp(18px,5.6cqw,26px)}
-  #board[data-view=calendar] .widget-head{padding-inline:12px;height:60px}
+  #board[data-view=calendar] .widget-head{padding-inline:12px}
   #board[data-view=calendar] .pair{gap:0}
   #board[data-view=calendar] .new-event{padding:0;margin-left:4px;width:42px}
   .new-event span{display:none}
-  .calendar-members{padding-inline:8px;gap:4px;flex-wrap:wrap;max-height:98px}
+  .calendar-members{gap:4px}
   .calendar-members>div{gap:3px;padding-inline:2px 5px}
   .with-entries b{font-size:16px;padding:0;justify-self:center}
   .with-entries .cal-day{--inset:1px;padding-block:3px}
@@ -648,15 +662,14 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
   #board[data-view=calendar] .widget-title{font-size:17px}
 }
 @container date (width < 94px){
-  .with-entries .cal-day small,.with-entries .cal-day small:has(.member-tag){border-radius:6px;padding:0 3px;font-size:12px;line-height:1.25}
-  .with-entries .cal-day small .member-tag,.with-entries .cal-day small time{display:none}
+  .with-entries .cal-day small,.with-entries .cal-day small:has(.member-tag){padding:0 3px;font-size:12px;line-height:1.25}
+  .with-entries .cal-day small .member-tag{margin-right:2px}
+  .with-entries .cal-day small:has(time) .member-tag,.with-entries .cal-day small time{display:none}
 }
 @container date (width < 94px) and (min-height:60px){
   .with-entries .cal-day small time{display:block;margin:0;overflow:hidden;text-overflow:ellipsis}
   .with-entries .cal-day small:empty{height:2.5em}
 }
-.with-entries .cal-day small.from-prior{border-top-left-radius:0;border-bottom-left-radius:0}
-.with-entries .cal-day small.to-next{border-top-right-radius:0;border-bottom-right-radius:0}
 @container calendar (max-height:439px){
   #board[data-view=calendar] .month{font-size:16px;grid-template-rows:24px;padding-bottom:4px}
   .with-entries+.cal-next{display:none}
