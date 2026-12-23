@@ -495,6 +495,6 @@ export function mount(host){
   let count=0;
   const interval=setInterval(()=>{
     if(!host.isConnected){clearInterval(interval);artInView.disconnect();return}
-    if(!document.hidden){tick();if(++count%4===0)refreshRooms()}
+    if(!document.hidden&&!host.hidden){tick();if(++count%4===0)refreshRooms()}
   },1000);
 }
