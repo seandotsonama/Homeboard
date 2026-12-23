@@ -151,6 +151,31 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(data["events"][-1]["endDay"], "2026-12-23")
         self.assertTrue(all(e["member"] == {"name": "Sam", "color": "9"} for e in data["events"]))
 
+    def test_repeating_calendar_texts(self):
+        self.sms("+12025550101", "Work Tues 6-9 repeat weekly")
+        self.sms("+12025550102", "Work Tues 6-9 repeat every 2 weeks")
+        self.sms("+12025550101", "Trash Friday REPEAT")
+        invalid = ["Work Tues repeat every 0 weeks", "Work Tues repeat weekly repeat every 2 weeks"]
+        for text in invalid:
+            self.sms("+12025550101", text)
+        household.receive_messages()
+        with patch.object(household, "save", side_effect=OSError("Interrupted")), self.assertRaises(OSError):
+            household.post_events()
+        household.receive_messages()
+        household.post_events()
+        weekly, alternate, trash = self.events.values()
+        for weeks, item in enumerate((weekly, alternate), 1):
+            self.assertEqual(item["summary"], "Work")
+            self.assertEqual(item["start"], {"dateTime": "2026-12-22T18:00:00-05:00", "timeZone": "America/New_York"})
+            self.assertEqual(item["end"], {"dateTime": "2026-12-22T21:00:00-05:00", "timeZone": "America/New_York"})
+            self.assertEqual(item["recurrence"], [f"RRULE:FREQ=WEEKLY;INTERVAL={weeks};UNTIL=20271222T045900Z"])
+        self.assertEqual(trash["recurrence"], ["RRULE:FREQ=WEEKLY;INTERVAL=1;UNTIL=20271224"])
+        self.assertEqual([item["colorId"] for item in self.events.values()], ["9", "6", "9"])
+        data = household.calendar_data("2026-12")
+        sam, alex = data["members"]
+        self.assertEqual([e["member"] for e in data["events"]], [sam, alex, sam])
+        self.assertEqual([r["review"] for r in data["reviews"]], invalid)
+
     def test_all_day_text_range_survives_retry(self):
         self.sms("+12025550102", "Cruise Dec 12-14")
         self.sms("+12025550101", "Dinner tomorrow")

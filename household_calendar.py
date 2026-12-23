@@ -210,7 +210,7 @@ weekdays.update(tues=1, thur=3, thurs=3)
 month_names = {name.lower(): i for names in (calendar.month_name, calendar.month_abbr)
                for i, name in enumerate(names) if name}
 date_pattern = re.compile(
-    r"\b(today|day after tomorrow|tomorrow|tonight|(?:(?:next|this) )?(?:" + "|".join(weekdays) +
+    r"\b(today|day after tomorrow|tomorrow|tonight|(?:(?:next|this) )?(?P<weekday>" + "|".join(weekdays) +
     r")|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/\d{4})?|(?P<month>" + "|".join(month_names) +
     r")\.? +\d{1,2}(?:st|nd|rd|th)?(?: *(?:[-–—]|to|through) *(?:(?P<end_month>" + "|".join(month_names) +
     r")\.? +)?(?P<last>\d{1,2})(?:st|nd|rd|th)?"
@@ -220,8 +220,10 @@ time_pattern = re.compile(
     rf"(?<![\w:/–—-])(?:(?P<prefix>starting(?: at)?|starts? at|at|from|@) *)?(?P<start>{clock_text})"
     rf"(?: *(?:[-–—]|to|until) *(?P<end>{clock_text}))?(?![\w:/–—-])", re.I)
 duration_pattern = re.compile(r"\b(?:for )?(one|two|\d{1,4}(?:\.\d+)?) *(hours?|hrs?|h|minutes?|mins?)\b", re.I)
+repeat_pattern = re.compile(r"\brepeat(?: (?P<schedule>weekly|every week|every (?P<interval>other|\d{1,10}) weeks?)\b"
+                            r"|(?=[.,!]*$))", re.I)
 unclear = re.compile(r"\b(?:yesterday|weekends?|weeks?|months?|years?|someday|sometime|later|soon|"
-                     r"daily|weekly|monthly|every|next|this|"
+                     r"daily|weekly|monthly|repeat|every|next|this|"
                      r"at +\d+|in +\d+|or +\d+|\d+(?:st|nd|rd|th)|"
                      + "|".join(month_names) + r")\b|\d[/-]\d|\d:\d|\?", re.I)
 
@@ -233,20 +235,26 @@ def local_time(day, clock):
     return value
 
 
-def event(title, day, clock=None, *, minutes=60, end_day=None, end_clock=None):
+def event(title, day, clock=None, *, minutes=60, end_day=None, end_clock=None, repeat_weeks=None):
     if not 1900 <= day.year <= 9998 or (end_day and not 1900 <= end_day.year <= 9998):
         raise ValueError("Choose a date in the calendar range.")
     if end_day and end_day < day:
         raise ValueError("The end date cannot be before the start date.")
+    item = {"summary": title}
+    if repeat_weeks:
+        last = day + timedelta(weeks=52)
+        until = (local_time(last, "23:59").astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                 if clock else last.strftime("%Y%m%d"))
+        item["recurrence"] = [f"RRULE:FREQ=WEEKLY;INTERVAL={repeat_weeks};UNTIL={until}"]
     if not clock:
-        return {"summary": title, "start": {"date": day.isoformat()},
+        return {**item, "start": {"date": day.isoformat()},
                 "end": {"date": ((end_day or day) + timedelta(days=1)).isoformat()}}
     start = local_time(day, clock)
     end = (local_time(end_day, end_clock) if end_day else
            (start.astimezone(timezone.utc) + timedelta(minutes=minutes)).astimezone(zone))
     if end <= start:
         raise ValueError("Choose an end time after the start.")
-    return {"summary": title, "start": {"dateTime": start.isoformat(), "timeZone": zone.key},
+    return {**item, "start": {"dateTime": start.isoformat(), "timeZone": zone.key},
             "end": {"dateTime": end.isoformat(), "timeZone": zone.key}}
 
 
@@ -267,6 +275,14 @@ def parse_note(text, today):
     text = " ".join(text.split())
     if re.search(r"\d{1,2}/\d{1,2}/\d{2}\b", text):
         return None
+    repeat = repeat_pattern.search(text)
+    weeks = None
+    if repeat:
+        interval = (repeat["interval"] or "1").lower()
+        weeks = 2 if interval == "other" else int(interval)
+        if not 1 <= weeks <= 2_147_483_647:
+            return None
+        text = (text[:repeat.start()] + " " + text[repeat.end():]).strip(" ,.!")
     durations = duration_pattern.findall(text.lower())
     minutes = 60
     if durations:
@@ -282,6 +298,8 @@ def parse_note(text, today):
                                 text, re.I)
     title = text
     when = date_pattern.search(text)
+    if repeat and not repeat["schedule"] and not (when and when["weekday"]):
+        return None
     if when:
         after = text[when.end():]
         if date_pattern.search(after) or re.match(r" *(?:[-–—]|to) *\d{1,2}\b(?! *to\b|[:–—-])", after, re.I):
@@ -309,9 +327,8 @@ def parse_note(text, today):
     try:
         if when:
             value = when[1].lower()
-            weekday = value.split()[-1]
-            if weekday in weekdays:
-                days = (weekdays[weekday] - today.weekday()) % 7
+            if when["weekday"]:
+                days = (weekdays[when["weekday"].lower()] - today.weekday()) % 7
                 day += timedelta(days=days or (7 if value.startswith("next ") else 0))
             elif value in ("tomorrow", "day after tomorrow"):
                 day += timedelta(days=1 if value == "tomorrow" else 2)
@@ -332,9 +349,10 @@ def parse_note(text, today):
                     year = nums[2] if len(nums) == 3 else today.year + int((last_month, last) < (today.month, today.day))
                     day = date(year - int(last_month < nums[0]), nums[0], nums[1])
                     if when["last"]:
-                        return None if times else event(title, day, end_day=date(year, last_month, last))
+                        return None if times else event(title, day, end_day=date(year, last_month, last),
+                                                        repeat_weeks=weeks)
         if not times:
-            return event(title, day)
+            return event(title, day, repeat_weeks=weeks)
         starts = clock_options(match["start"])
         ends = clock_options(match["end"]) if match["end"] else ()
         if len(ends) == 1:
@@ -346,13 +364,13 @@ def parse_note(text, today):
             start = starts[0] if morning else starts[-1]
         clock = f"{start // 60:02d}:{start % 60:02d}"
         if not ends:
-            return event(title, day, clock, minutes=minutes)
+            return event(title, day, clock, minutes=minutes, repeat_weeks=weeks)
         end = min(ends, key=lambda t: (t - start) % 1440)
         span = (end - start) % 1440
         if not span or (end < start and span > 720) or (durations and span != minutes):
             return None
         return event(title, day, clock, end_day=day + timedelta(days=end < start),
-                     end_clock=f"{end // 60:02d}:{end % 60:02d}")
+                     end_clock=f"{end // 60:02d}:{end % 60:02d}", repeat_weeks=weeks)
     except (ValueError, OverflowError):
         return None
 
