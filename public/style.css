@@ -81,6 +81,7 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 #frame-volume input[hidden]+output{margin-left:auto}
 #settings select{width:auto;height:44px}
 #sleep{margin-top:1em}
+#sleep-help{margin:.7em .35em 0;color:var(--muted);font-size:.93em;line-height:1.4}
 #sleep input{margin-left:auto;min-height:46px;min-width:0;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:.45em .7em;font-variant-numeric:tabular-nums;cursor:pointer}
 #settings :is(a,button):hover{color:var(--accent)}
 @media (max-width:540px){
