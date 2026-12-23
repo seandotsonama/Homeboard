@@ -1650,7 +1650,7 @@ function sleepSettings(){
   const section=$("#sleep");
   if(!section)return;
   if(!window.fully?.getStringSetting||!window.fully?.setStringSetting){
-    section.innerHTML='<div>Sleep Mode needs Fully Kiosk’s JavaScript interface and permission to turn off this screen.</div>';
+    section.innerHTML=`<button data-act="sleepSettings" aria-describedby="frame-back">${icon("alarm")}<span>Sleep Mode</span><small>Set sleep and wake times</small>${icon("next")}</button>`;
     return;
   }
   const disabled=0,daily=8;
@@ -1708,11 +1708,12 @@ function renderSettings(){
         <button data-act="androidSettings" aria-describedby="frame-back">${icon("gear")}<span>Android settings</span>${icon("next")}</button>`:""}
     </section>
     ${onFrame?`<p id="frame-back">${icon("home")}<span><strong>Swipe left from the right edge</strong> once per page to return to the dashboard.<br>If Fully asks for permissions, tap <strong>Cancel</strong> to leave them unchanged.</span></p>`:""}
-    ${screenOnly&&(window.fully||typeof FullyKiosk!=="undefined")?`<section id="sleep" aria-label="Sleep Mode">
+    ${onFrame?`<section id="sleep" aria-label="Sleep Mode" aria-describedby="sleep-help">
       <button id="sleep-mode">${icon("alarm")}Sleep Mode<span class="switch"></span></button>
       <label>${icon("moon")}Screen off<input id="screen-off" type="time" required></label>
       <label>${icon("sun")}Screen on<input id="screen-on" type="time" required></label>
-    </section>`:""}
+    </section>
+    <p id="sleep-help">Keep Sleep Mode off in Skylight Calendar to avoid a second schedule.</p>`:""}
     ${screenOnly?"":`<h2>Shared across screens</h2>
     <section>
       <button data-act="edit">${icon("layout")}Home layout${icon("next")}</button>
@@ -2020,17 +2021,18 @@ document.addEventListener("click",async e=>{
     case "fullscreen":
       try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen()}
       catch{notify("Use your browser’s full-screen control")}break;
-    case "browserSettings":case "androidSettings":{
-      const android=d.act==="androidSettings",route=android?"android-settings":"browser-settings";
+    case "browserSettings":case "androidSettings":case "sleepSettings":{
+      const route=d.act.replace("Settings","-settings");
       const label=$("span",b),title=label.textContent;
       b.disabled=true;
       b.id=route+"-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
-      label.textContent=android?"Opening Android settings…":"Opening browser settings…";
+      label.textContent="Opening "+title+"…";
       try{
         const result=await request(route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id})});
         if(result.opened&&b.isConnected)openPage("home");
       }catch{
-        if(b.isConnected)notify(android?"Can’t open Android settings. Check the frame’s connection to the Mac and any kiosk restrictions.":
+        if(b.isConnected)notify(d.act==="sleepSettings"?"Open Browser settings → Power Settings → Schedule Wakeup and Sleep.":
+          d.act==="androidSettings"?"Can’t open Android settings. Check the frame’s connection to the Mac and any kiosk restrictions.":
           "Swipe right from the left edge, then tap Settings in Fully Kiosk.");
       }finally{
         b.removeAttribute("id");

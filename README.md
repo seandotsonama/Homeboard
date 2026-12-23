@@ -129,7 +129,11 @@ Start with the dashboard on the host computer. Each connection is optional.
 - **Shared across screens** includes the Home layout, weather location, news topic and user management. Open **Menu → Settings** on the computer to change them.
 - **This screen** includes dark mode and full screen. On the Skylight in Fully Kiosk, you also get **Volume**, **Browser settings** and **Android settings**. These three controls use the Mac’s [Android connection](#wireless). The slider changes the frame speaker and leaves Sonos volume alone.
 
-🌙 **Overnight sleep** lives in Fully Kiosk. Open **Browser settings → [Power Settings](https://www.fully-kiosk.com/docs/en/configuration/power) → Schedule Wakeup and Sleep**. This PLUS feature lets you pick different hours for weekdays and weekends.
+🌙 **Overnight sleep** uses one schedule. In the original Skylight Calendar, tap **Sleep**, switch **Sleep Mode** off and tap **Save**. Reopen **Sleep** to check that the switch stayed off. Otherwise Skylight can turn off the backlight while Homeboard is still running.
+
+On the frame, open **Homeboard → Menu → Settings → Sleep Mode**. The shortcut uses the Mac’s [Android connection](#wireless) to open [Fully Kiosk’s schedule](https://www.fully-kiosk.com/docs/en/configuration/power). Set **Wake up time** and **Sleep time** in 24-hour format, choose **Every day**, then tap **Save & Close**. Swipe back to Homeboard to apply the schedule.
+
+If Homeboard already shows **Screen off** and **Screen on**, set those times and turn on **Sleep Mode** there. Both controls use the same Fully PLUS schedule.
 
 [↑ Back to quick links](#homeboard)
 

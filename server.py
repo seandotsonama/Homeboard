@@ -177,8 +177,8 @@ def frame_control(control_id, level):
     focused = ("dumpsys window | grep mCurrentFocus | "
                "grep -F ' de.ozerov.fully/de.ozerov.fully.FullyActivity}' >/dev/null && ")
 
-    def screen(action=""):
-        xml = adb(transport, "exec:" + focused + action + "uiautomator dump /dev/tty")
+    def screen(action="", guard=focused):
+        xml = adb(transport, "exec:" + guard + action + "uiautomator dump /dev/tty")
         return ElementTree.fromstring(xml[xml.index(b"<hierarchy"):xml.index(b"</hierarchy>") + len(b"</hierarchy>")])
 
     def center(node):
@@ -212,6 +212,31 @@ def frame_control(control_id, level):
             return {"opened": True}
         return None
     x, y = center(settings)
+    if control_id.startswith("sleep-settings-"):
+        preferences = screen(f"input tap {x} {y} && ")
+        title = ".//node[@package='de.ozerov.fully'][@resource-id='android:id/title']"
+        power = preferences.find(title + "[@text='Power Settings']")
+        if power is None:
+            listing = preferences.find(".//node[@package='de.ozerov.fully'][@resource-id='android:id/list']")
+            if listing is None or preferences.find(".//node[@resource-id='de.ozerov.fully:id/search_src_text']") is None:
+                return None
+            x, y = center(listing)
+            preferences = screen(f"input swipe {x} {3 * y // 2} {x} {y // 2} 550 && ")
+            power = preferences.find(title + "[@text='Power Settings']")
+        if power is None:
+            return None
+        x, y = center(power)
+        panel = screen(f"input tap {x} {y} && ")
+        schedule = panel.find(title + "[@text='Schedule Wakeup and Sleep (PLUS)']")
+        if schedule is None:
+            return None
+        x, y = center(schedule)
+        power_focus = ("dumpsys window | grep mCurrentFocus | "
+                       "grep -F ' Power Settings}' >/dev/null && ")
+        dialog = screen(f"input tap {x} {y} && ", power_focus)
+        if dialog.find(".//node[@resource-id='de.ozerov.fully:id/schedule_list']") is not None:
+            return {"opened": True}
+        return None
     if adb(transport, f"exec:{focused}input tap {x} {y} && echo ok").strip() == b"ok":
         return {"opened": True}
 
@@ -334,7 +359,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        browser = self.path in ("/api/browser-settings", "/api/android-settings", "/api/frame-volume")
+        browser = self.path in ("/api/browser-settings", "/api/android-settings", "/api/sleep-settings", "/api/frame-volume")
         event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
         members = self.path == "/api/calendar/members"
         setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/review")
