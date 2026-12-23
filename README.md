@@ -362,8 +362,12 @@ The stock calendar appeared first. About half a minute later Homeboard returned,
 
 **Viewing Homeboard only needs Wi-Fi and a connection to the host.** The Mac also needs Android Debug Bridge (ADB) for the frame’s volume slider and shortcuts into Fully and Android settings.
 
+On the Docker Mac, install [Google’s standalone Platform-Tools](https://developer.android.com/tools/releases/platform-tools) or run [`brew install --cask android-platform-tools`](https://formulae.brew.sh/cask/android-platform-tools). Open a new Terminal window and run `adb version`. Compare its installation path with `executable_absolute_path` in `adb server-status`.
+
+If another app’s copy is running, finish any active ADB work first. Run `adb kill-server` and then `adb start-server`. Check `adb server-status` again. If the frame is already paired, go straight to step 3 to reconnect.
+
 1. Put the Docker Mac and frame on the same trusted network. On the frame, open **System → Developer options → Wireless debugging** and select **Pair device with pairing code**.
-2. On the Docker Mac, check that `adb version` works. Follow [Android’s wireless pairing instructions](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi). Run `adb pair FRAME_ADDRESS:PAIRING_PORT` with the frame’s reachable address and the port in the pairing dialog. Type the temporary code at the prompt.
+2. On the Docker Mac, follow [Android’s wireless pairing instructions](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi). Run `adb pair FRAME_ADDRESS:PAIRING_PORT` with the frame’s reachable address and the port in the pairing dialog. Type the temporary code at the prompt.
 3. Return to **Wireless debugging**. Use the connection port shown there for `adb connect FRAME_ADDRESS:CONNECTION_PORT`. The pairing port is only for step 2.
 4. Unplug USB and run `adb devices -l`. Check that exactly one `rk3562_15_inch` shows as `device`. With Homeboard in front, open **Menu → Settings** and check that **Volume** shows a value.
 
