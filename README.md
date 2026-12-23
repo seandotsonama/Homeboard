@@ -64,7 +64,7 @@ Tap **Menu** to open a full screen and **Home** to come back. Leave Lights off t
 | --- | --- |
 | 🌤️ **Weather** | Swipe through the next 24 hours. Tap the sky for seven days of highs, lows and rain chances. When rain is close, the chart shows the next hour. |
 | 🗺️ **Radar** | Enlarge the map, zoom in and press ▶️ to replay recent radar. Drag the timeline to see when a shower passed. The map follows your weather location. |
-| 📌 **Notes** | On the computer, tap **+** to write a note, pick a color and pin it. Notes sent by text carry the sender’s colored initials. Tap any note on the frame to read it. |
+| 📌 **Notes** | On the computer, tap **+** to write a note. Tap someone’s initials to assign it, choose **Pin to top** if needed, then tap **Save note**. Notes sent by text start with the sender’s initials. Tap any note on the frame to read it in full. |
 | 💡 **Lights** | See how many lights are on and tap a switch to change it. Homeboard checks the result with the Kasa device. An unreachable switch shows **Offline**. |
 | ⏲️ **Timer** | Choose a preset from 1 to 30 minutes or tap **+** for a custom countdown or alarm. Run two at once. **Test sound** previews the alert. |
 | 📰 **Top stories** | Pick a BBC News topic. Tap a headline for a summary, then choose **Next story** or **Read on BBC**. |

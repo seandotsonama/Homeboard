@@ -461,30 +461,39 @@ document.addEventListener("input",e=>{
   if(e.target.matches(".radar-range .track")){frameIndex=Number(e.target.value);stopRadar()}
 });
 
+function noteContent(note){
+  return note.text?note.title+"\n"+note.text:note.title;
+}
 function renderNotes(){
   const count=state.notes.length;
   const list=state.notes.map((note,i)=>`<button class="note" data-color="${note.color}" data-note="${i}">
-    ${note.pinned?icon("pin"):""}${note.member?`${memberTag(note.member,true)}<small>${safe(note.member.name)}</small>`:""}
-    <b>${safe(note.title)}</b>${note.text?`<span>${safe(note.text)}</span>`:""}</button>`).join("");
+    ${memberTag(note.member,true)}<span>${safe(noteContent(note))}</span>${note.pinned?icon("pin"):""}</button>`).join("");
   updateWidget("notes",titleBar("notes",btn("addNote","plus","New note","square colored admin"))+
     (count?`<div class="notes scroll">${list}</div>`:`<div class="empty">${icon("note")}No notes yet<button class="text-btn admin" data-act="addNote">Add a note</button></div>`));
 }
 function noteEditor(i){
   const old=state.notes[i];
-  const note=old||{title:"",text:"",color:colors[state.notes.length%5],pinned:false};
+  const note=old||{title:"",text:"",color:colors[state.notes.length%colors.length],pinned:false};
+  const content=noteContent(note);
   const assignment=note.member?`<p class="note-owner">Assigned to ${memberTag(note.member,true)}${safe(note.member.name)}</p>`:"";
+  const reader=`${assignment}<p class="reader">${safe(content)}</p>`;
   if(screenOnly){
-    modal(note.title,`${assignment}<p class="reader">${safe(note.text)}</p>`); return;
+    modal("Note",reader);return;
   }
-  modal(old?"Edit note":"New note",`<form id="note-form">${assignment}
-    <label class="field">Title<input required maxlength="65" autofocus name="title" placeholder="Note title" value="${safe(note.title)}"></label>
-    <label class="field">Details<textarea name="text" rows="4" maxlength="1600" placeholder="What do you want to remember?">${safe(note.text)}</textarea></label>
-    <div class="label-row note-options"><div class="swatches">${colors.map(c=>`<label data-color="${c}" title="${c}"><input type="radio" name="color" aria-label="${c}" value="${c}" ${c===note.color?"checked":""}>${icon("check")}</label>`).join("")}</div>
-    <label class="pin-choice"><input type="checkbox" name="pin" ${note.pinned?"checked":""}>Pin to top</label></div>
+  const assigned=homeMembers.findIndex(m=>m.name===note.member?.name&&m.color===note.member.color);
+  modal(old?"Edit note":"New note",`<form id="note-form">
+    <label class="field">Note<textarea name="content" required autofocus rows="4" maxlength="1666" placeholder="What do you want to remember?">${safe(content)}</textarea></label>
+    <div class="label-row note-options">
+      <fieldset class="event-members"><legend>Assignee <output>${safe(note.member?.name||"Unassigned")}</output></legend>
+        ${homeMembers.map((member,index)=>`<label ${memberStyle(member)} title="${safe(member.name)}">
+          <input type="radio" name="member" value="${index}" aria-label="${safe(member.name)}" ${assigned===index?"checked":""}>${memberTag(member,true)}</label>`).join("")}
+      </fieldset>
+      <label class="pin-choice"><input type="checkbox" name="pin" ${note.pinned?"checked":""}>Pin to top</label>
+    </div>
     <div class="form-actions">${old?btn("delete","trash","Delete note","square delete"):""}<button type="button" class="quiet" data-act="close">Cancel</button><button class="primary">Save note</button></div>
     </form>`);
   if(old)$('[data-act="delete"]').onclick=()=>{
-    modal("Delete note?",`${assignment}<p class="reader">${safe(note.title)}</p><div class="form-actions"><button id="keep" class="quiet">Keep note</button><button class="danger" id="remove">Delete note</button></div>`);
+    modal("Delete note?",`${reader}<div class="form-actions"><button id="keep" class="quiet">Keep note</button><button class="danger" id="remove">Delete note</button></div>`);
     $("#keep").onclick=()=>noteEditor(i);
     $("#remove").onclick=async()=>{
       if(await save({notes:state.notes.filter((_,n)=>n!==i)})){
@@ -492,11 +501,18 @@ function noteEditor(i){
       }
     };
   };
+  $(".note-options fieldset").onchange=e=>$(".note-options output").textContent=homeMembers[e.target.value].name;
   $("#note-form").onsubmit=async e=>{
     e.preventDefault();
-    const data=new FormData(e.target);
-    const value={...old,title:data.get("title").trim(),text:data.get("text").trim(),color:data.get("color"),pinned:data.has("pin")};
-    if(!value.title){$('[name=title]').focus();return}
+    const data=new FormData(e.target),field=e.target.elements.content;
+    const value={...note,pinned:data.has("pin")};
+    if(data.has("member"))value.member=homeMembers[data.get("member")];
+    if(field.value!==field.defaultValue){
+      const [title,...lines]=field.value.trim().split("\n");
+      if(!title){field.focus();return}
+      value.title=title;
+      value.text=lines.join("\n");
+    }
     const notes=state.notes.slice();
     if(old)notes[i]=value;else notes.unshift(value);
     notes.sort((a,b)=>Number(b.pinned)-Number(a.pinned));
