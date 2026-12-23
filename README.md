@@ -58,7 +58,7 @@ Check the rain chart, read the pizza note, switch on a light and see what’s on
 
 ## 🧩 Nine widgets, six spots on Home
 
-Tap a shortcut in the bottom dock to switch screens. **Home** brings back your saved layout. **All Widgets** shows nine previews. Tap a preview to open it, or tap **All Widgets** again to go back.
+Tap a shortcut in the bottom dock to switch screens. **Home** brings back your saved layout. In **All Widgets**, adjust the Nest target, fan speed and light directly on **Thermostat & Fan**. Tap its corner button to expand it. Tap any other card to open it, or tap **All Widgets** again to go back.
 
 The grid includes Music. **Lights** has its own dock shortcut with a count of the lights that are on. You can also put Lights on Home. If you had News on Home, **Thermostat & Fan** takes its place at the same size.
 
