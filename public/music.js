@@ -31,7 +31,8 @@ const spotifyURL=id=>"https://open.spotify.com/"+id.slice(8).replace(":","/");
 
 export function mount(host){
   const find=q=>$(q,host);
-  let rooms=[], selected="", connections={}, busy=false, polling=false, version=0, editing=false;
+  const volumeTargets=new Map();
+  let rooms=[], selected="", connections={}, busy=false, polling=null, version=0, editing=false;
   const login=new URLSearchParams(location.search).get("playlists");
   let tab=login===null?"spotify":"playlists", queue, results=[], searchVersion=0, timer, ready=picks[0], lastRead=0;
   if(login!==null){
@@ -132,18 +133,24 @@ export function mount(host){
     const key=active.map(r=>r.id).join();
     if(levels.dataset.key!==key){
       levels.dataset.key=key;
-      levels.innerHTML=active.map(r=>`<div class="level" data-level="${safe(r.id)}"><button></button>
-        ${grouped?`<span>${safe(r.name)}</span>`:""}<input type="range" min="0" max="100" aria-label="${safe(r.name)} volume"><output></output></div>`).join("");
+      levels.innerHTML=active.map(r=>`<div class="level" data-level="${safe(r.id)}">
+        <button data-step="-1" aria-label="Decrease ${safe(r.name)} volume">${icon("minus")}</button>
+        <button data-mute></button>${grouped?`<span>${safe(r.name)}</span>`:""}
+        <input type="range" min="0" max="100" aria-label="${safe(r.name)} volume"><output></output>
+        <button data-step="1" aria-label="Increase ${safe(r.name)} volume">${icon("plus")}</button></div>`).join("");
     }
     $$(".level",levels).forEach((line,i)=>{
-      const r=active[i], button=$("button",line), slider=$("input",line);
+      const r=active[i], button=$("[data-mute]",line), slider=$("input",line);
+      const volume=volumeTargets.get(r.id)??r.volume, locked=busy&&!volumeTargets.size;
+      $('[data-step="-1"]',line).disabled=locked||volume===0;
+      $('[data-step="1"]',line).disabled=locked||volume===100;
       button.innerHTML=icon(r.mute?"muted":"sound");
       button.setAttribute("aria-label",(r.mute?"Unmute ":"Mute ")+r.name);
       button.setAttribute("aria-pressed",!!r.mute);
-      button.disabled=slider.disabled=busy;
-      slider.value=r.volume;
-      slider.style.setProperty("--fill",r.volume+"%");
-      $("output",line).textContent=r.volume;
+      button.disabled=slider.disabled=busy||volumeTargets.size>0;
+      slider.value=volume;
+      slider.style.setProperty("--fill",volume+"%");
+      $("output",line).textContent=volume;
     });
     $$(".play-item,.playlist-play",host).forEach(b=>b.disabled=!available||busy);
     if(tab==="queue")markCurrent();
@@ -159,9 +166,9 @@ export function mount(host){
   }
 
   async function refreshRooms(){
-    if(polling||busy||editing||document.hidden||!host.isConnected)return;
+    if(polling===version||busy||editing||document.hidden||!host.isConnected)return;
     const requestVersion=version;
-    polling=true;
+    polling=requestVersion;
     try{
       const data=await request("music/state");
       if(requestVersion!==version||editing||!host.isConnected)return;
@@ -188,7 +195,7 @@ export function mount(host){
       rooms.forEach(r=>r.online=false);
       draw();
       find(".music-track small").textContent="Reconnecting to Sonos";
-    }finally{polling=false}
+    }finally{if(polling===requestVersion)polling=null}
   }
 
   async function send(action,value,room=lead()){
@@ -200,6 +207,19 @@ export function mount(host){
       if(action==="join"||action==="separate")await new Promise(resolve=>setTimeout(resolve,550));
     }catch(error){notify(error.message)}
     finally{busy=false;await refreshRooms();if(host.isConnected)draw()}
+  }
+
+  async function stepVolume(room,step){
+    const pending=volumeTargets.size;
+    volumeTargets.set(room.id,(volumeTargets.get(room.id)??room.volume)+step);
+    if(pending)return draw();
+    while(volumeTargets.size){
+      const [id,value]=volumeTargets.entries().next().value;
+      const target=rooms.find(r=>r.id===id&&r.online);
+      if(target)await send("volume",value,target);
+      if(volumeTargets.get(id)===value)volumeTargets.delete(id);
+    }
+    draw();
   }
 
   function choose(id){
@@ -472,7 +492,8 @@ export function mount(host){
     const line=button.closest(".level");
     if(line){
       const room=rooms.find(r=>r.id===line.dataset.level);
-      send("mute",room.mute?0:1,room);
+      if(d.step)stepVolume(room,Number(d.step));
+      else send("mute",room.mute?0:1,room);
     }
   });
   host.addEventListener("input",e=>{
