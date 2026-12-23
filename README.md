@@ -169,16 +169,19 @@ On the **Mac running Docker**, connect to [Tailscale](https://tailscale.com/down
 - 💻 **On the Mac**, open [`http://127.0.0.1:8787/`](http://127.0.0.1:8787/) for editing and account setup.
 - 🖼️ **On the frame**, use `http://<HOST_IP>:8787/display` for the wall display over Tailscale.
 
-On a new host, replace the existing `100.x.x.x` address in [compose.yaml](compose.yaml), [the server’s allowed hosts](server.py) and [the Blink redirect](public/app.js) with the Mac’s Tailscale address. Keep the `127.0.0.1` binding for local setup.
+On a new host, replace the existing `100.x.x.x` address in [the server’s allowed hosts](server.py) and [the Blink redirect](public/app.js) with the Mac’s Tailscale address.
 
-Start Homeboard from the project folder, then open the frame’s display address on the Mac to check that it loads.
+Start Homeboard from the project folder. Run the second command once on the Mac to forward the private display address to Homeboard.
 
 ```sh
 docker compose up -d --build
+tailscale serve --bg --tcp=8787 tcp://127.0.0.1:8789
 ```
 
+Set Docker Desktop and Tailscale to open at login. Docker can start before the Mac gets its Tailscale address because both [port mappings](compose.yaml) use localhost. [Tailscale Serve resumes after a reboot](https://tailscale.com/docs/reference/tailscale-cli/serve#effects-of-rebooting-and-restarting). Check `tailscale serve status` for a tailnet-only forward to `127.0.0.1:8789`, then open the display address on the frame.
+
 > [!IMPORTANT]
-> The demo on port `8790` only works on the computer that started it. On the frame, `localhost` means the frame itself. Use the host Mac’s Tailscale address and port `8787` for the display. Keep both ports off the public internet.
+> Keep the Mac’s setup port `127.0.0.1:8787` and demo port `127.0.0.1:8790` local. Forward only the display port `127.0.0.1:8789` through Serve. Keep Homeboard off the public internet.
 
 <a name="usb"></a>
 
