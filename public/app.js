@@ -841,11 +841,10 @@ function showFan(active){
   const slider=$("#fan-speed",fan),track=$(".fan-track",fan),light=$("#fan-light",fan);
   const speed=active===slider?slider.valueAsNumber:fanState?.speed;
   const brightness=active===light?light.valueAsNumber:fanState?.brightness;
-  const ready=Number.isInteger(speed),dimmable=Number.isInteger(brightness),grid=board.dataset.view==="all";
-  track.hidden=!ready||grid;
+  const ready=Number.isInteger(speed),dimmable=Number.isInteger(brightness);
+  track.hidden=!ready;
   slider.disabled=fanPending||!ready;
   $(".fan-light",fan).hidden=!dimmable;
-  light.hidden=grid;
   light.disabled=fanPending||!dimmable;
   if(dimmable){
     if(active!==light)light.value=brightness;
@@ -876,7 +875,7 @@ async function loadFan(){
   showFan();
 }
 async function setFan(slider){
-  if(draft||fanPending||board.dataset.view==="all")return;
+  if(draft||fanPending)return;
   const {name,valueAsNumber:value}=slider;
   fanRead++;
   fanPending=true;
@@ -898,8 +897,7 @@ function showNest(){
   const {inside,humidity,mode,target,canSwitch}=nestState;
   const label={HEAT:"Heat",COOL:"Cool",HEATCOOL:"Heat • Cool",ECO:"Eco",OFF:"Off"}[mode]||"Unavailable";
   const active=mode==="HEAT"||mode==="COOL";
-  const preview=board.dataset.view==="all";
-  const toggle=active&&canSwitch&&!preview;
+  const toggle=active&&canSwitch;
   const badge=active?icon(mode.toLowerCase())+label:label;
   nest.dataset.mode=mode;
   nest.innerHTML=`<div class="nest-room">
@@ -910,10 +908,10 @@ function showNest(){
     <div class="nest-control">
       ${toggle?`<button data-act="nestMode" aria-label="${label}, switch to ${mode==="HEAT"?"Cool":"Heat"}"><span>${badge}${icon("swap")}</span></button>`:`<span>${badge}</span>`}
       ${active&&target!==null?`<div class="nest-target">
-        ${preview?"":btn("nestDown","minus","Lower Nest target by 1°F")}
+        ${btn("nestDown","minus","Lower Nest target by 1°F")}
         <strong aria-label="Target ${target} degrees Fahrenheit">${target}°</strong>
-        ${preview?"":btn("nestUp","plus","Raise Nest target by 1°F")}
-      </div>`:preview?"":"<small>Check Google Home</small>"}
+        ${btn("nestUp","plus","Raise Nest target by 1°F")}
+      </div>`:"<small>Check Google Home</small>"}
     </div>`;
   for(const button of $$("button",nest))button.disabled=nestPending;
 }
@@ -927,7 +925,7 @@ async function loadNest(){
   showNest();
 }
 async function changeNest(action){
-  if(!nestState?.mode||draft||nestPending||board.dataset.view==="all")return;
+  if(!nestState?.mode||draft||nestPending)return;
   const {mode,target}=nestState;
   const toggle=action==="nestMode";
   const goal=target+(action==="nestUp"?1:-1);
@@ -2006,8 +2004,9 @@ function renderBoard(){
     const editing=draft?`<button class="shield" data-pick="${id}" aria-label="Move ${label}"><span>${icon("grip")}${label}</span></button>
       <button class="remove-card" data-hide="${id}" aria-label="Hide ${label}" title="Hide ${label}">${icon("minus")}</button>
       ${i<row.length-1?`<div class="divider col-split" tabindex="0" role="separator" aria-label="Resize ${label} horizontally" aria-orientation="vertical" data-cell="${r},${i}"></div>`:""}`:"";
-    const expand=all||(!view&&!draft)?`<button class="expand" data-page="${id}" aria-label="Open ${label}">${icon("full")}</button>`:"";
-    return `<article class="widget ${id}-widget" id="${id==="music"?"music-preview":id}" aria-label="${label}"><div class="body" ${draft||all?"inert":""}><div class="empty">Loading ${label.toLowerCase()}…</div></div>${editing}${expand}</article>`;
+    const preview=all&&id!=="climate";
+    const expand=preview||(!view&&!draft)?`<button class="expand" data-page="${id}" aria-label="Open ${label}">${icon("full")}</button>`:"";
+    return `<article class="widget ${id}-widget" id="${id==="music"?"music-preview":id}" aria-label="${label}"><div class="body" ${draft||preview?"inert":""}><div class="empty">Loading ${label.toLowerCase()}…</div></div>${editing}${expand}</article>`;
   }).join("")}${draft&&rows.length===2&&!r?'<div class="divider row-split" tabindex="0" role="separator" aria-label="Resize row heights" aria-orientation="horizontal" data-cell="height"></div>':""}</section>`).join("");
   if(all&&player){player.hidden=true;board.append(player)}
   if(!view)applySizes();

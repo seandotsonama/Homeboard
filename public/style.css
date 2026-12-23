@@ -78,9 +78,9 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 #board:not([data-view]) .pair .square{max-width:max(28px,8.5cqw)}
 #board:not([data-view]) .map-tools{right:1.55em;top:clamp(45px,27cqh,var(--head));transform:translateX(50%)}
 #board:not([data-view]) .upcoming-widget{container-type:size}
-#board[data-view=all] .widget-head{height:min(24cqh,var(--head));min-height:34px;padding-inline:4cqw}
+#board[data-view=all] .body[inert] .widget-head{height:min(24cqh,var(--head));min-height:34px;padding-inline:4cqw}
 #board[data-view=all] .widget-title{font-size:clamp(15px,min(5cqw,11cqh),30px)}
-#board[data-view=all] :is(.widget-head>:not(h2),.cam-empty button,.map-tools,.radar-range button,.track,.timer-presets,.timer-face button,.hour-nav,.cam-meta svg,.empty button){display:none}
+#board[data-view=all] .body[inert] :is(.widget-head>:not(h2),.cam-empty button,.map-tools,.radar-range button,.track,.timer-presets,.timer-face button,.hour-nav,.cam-meta svg,.empty button){display:none}
 #board[data-view=all] .empty{padding:4px 12px;font-size:clamp(13px,4cqw,21px)}
 #board[data-view=all] .radar-range{position:absolute;top:8px;left:8px;background:var(--panel);padding:6px 10px;height:auto;border-radius:2em}
 #board[data-view=all] .radar-range output{min-width:0}
@@ -143,17 +143,18 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 .fan-track input{appearance:none;-webkit-appearance:none;position:absolute;inset:0;height:100%;width:100%;margin:0;padding:0 0 max(16.5px,1.08em);background:transparent;touch-action:pan-y}
 .fan-track input::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;border-radius:50%;width:var(--thumb);height:var(--thumb);background:var(--accent);border:3px solid var(--panel);box-shadow:var(--shadow)}
 .fan-track input::-moz-range-thumb{box-sizing:border-box;border-radius:50%;width:var(--thumb);height:var(--thumb);background:var(--accent);border:3px solid var(--panel);box-shadow:var(--shadow)}
-#board[data-view=all] .climate-controls{grid-template:1fr/1fr 1fr;padding:0 0 5cqh}
-#board[data-view=all] .climate-controls section{padding:0 2cqw;align-items:center;text-align:center}
-#board[data-view=all] .living-fan{border:0;border-left:1px solid var(--line)}
-#board[data-view=all] .fan-heading{flex-direction:column;gap:10px}
-#board[data-view=all] .fan-light{display:flex;font-size:.9em;gap:.35em}
-#board[data-view=all] .fan-light output{min-width:0}
-#board[data-view=all] .nest{flex-direction:column;justify-content:center}
-#board[data-view=all] .nest-room,#board[data-view=all] .nest-control{flex-direction:row;align-items:center;gap:.35em}
-#board[data-view=all] .nest-room>small{display:none}
-#board[data-view=all] .nest strong{font-size:clamp(22px,min(8cqw,18cqh),48px)}
-#board[data-view=all] .nest-control span{padding:.3em .5em}
+@container (min-width:520px) and (min-height:205px){
+  #board[data-view=all] .climate-controls{grid-template:1fr/2fr 3fr;padding:2cqh 0 5cqh;font-size:min(2.9cqw,7cqh,27px)}
+  #board[data-view=all] .climate-controls section{padding:0 3cqw;gap:3cqh}
+  #board[data-view=all] .nest{flex-direction:column;justify-content:center}
+  #board[data-view=all] .nest-room>small{display:none}
+  #board[data-view=all] .nest-control{flex-direction:column}
+  #board[data-view=all] .nest-target button{width:clamp(40px,20cqh,54px)}
+  #board[data-view=all] .living-fan{border:0;border-left:1px solid var(--line)}
+  #board[data-view=all] .fan-track{--thumb:min(13cqh,38px)}
+  #board[data-view=all] .fan-light{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0;border:0;padding:0;--knob:min(13cqh,38px)}
+  #board[data-view=all] .fan-light input{order:1;flex-basis:100%}
+}
 @container (min-width:650px){
   .climate-controls{grid-template:1fr/1fr 1fr;padding:4cqh 0 7cqh}
   .climate-controls section{padding:0 3.5cqw;gap:min(4cqh,24px)}
