@@ -1100,7 +1100,7 @@ function renderCalendar(){
     const span=Math.min(remaining,7-weekday,length-i);
     let lane=0;
     while(rows[i][lane]!==undefined)lane++;
-    rows[i][lane]={item,span,continues:remaining>span};
+    rows[i][lane]={item,span};
     for(let j=1;j<span;j++)rows[i+j][lane]=null;
   }
   const days=weekdays.map(d=>`<b>${d}</b>`).join("")+"<i></i>".repeat(first.getDay())+
@@ -1119,12 +1119,13 @@ function renderCalendar(){
       }
       const chips=Array.from(row.slice(0,3),slot=>{
         if(!slot)return "<small></small>";
-        const {item,span,continues}=slot;
-        const bar=span?`class="range${item.startDay<day?" from-prior":""}${continues?" to-next":""}"`:"";
-        return `<small ${bar} ${memberStyle(item.member,span)}>${memberTag(item.member,true)}<time>${eventTime(item)}</time> ${safe(item.title)}</small>`;
+        const {item,span}=slot;
+        const time=item.time?`<time>${eventTime(item)}</time> `:"";
+        return `<small ${span?'class="range"':""} ${memberStyle(item.member,span)}>${memberTag(item.member,true)}${time}${safe(item.title)}</small>`;
       }).join("");
       const more=n=>{const count=row.slice(n).filter(slot=>slot!==undefined).length;return count?"+"+count:""};
-      return `<button class="cal-day" data-day="${day}" aria-label="${safe([label,...names].join(", "))}" ${day===today?'aria-current="date"':""}>
+      const layer=full&&row.some(slot=>slot?.span>1)?`style="z-index:${7-(first.getDay()+i)%7}"`:"";
+      return `<button class="cal-day" data-day="${day}" ${layer} aria-label="${safe([label,...names].join(", "))}" ${day===today?'aria-current="date"':""}>
         <span>${i+1}${dots?`<i class="day-dots">${dots}</i>`:""}</span>${chips}${row.length>1?`<em data-two="${more(2)}" data-three="${more(3)}">${more(1)}</em>`:""}</button>`;
     }).join("")+"<i></i>".repeat((7-(first.getDay()+length)%7)%7);
   const next=events.find(item=>item.day>=today)||events[0];
@@ -1137,7 +1138,7 @@ function renderCalendar(){
   const foot=status||review||notice?`<div class="calendar-info" role="status">${review}${status?`<span>${safe(status)}</span>`:notice}</div>`:
     next?`<button class="cal-next" data-day="${next.day}"><strong>${next.day===today?"Today":fmt(new Date(next.day+"T12:00"),{month:"short",day:"numeric"})}</strong>${memberTag(next.member,true)}<span>${safe(next.title)}</span><time>${eventTime(next)}</time></button>`:"";
   updateWidget("calendar",`<div class="widget-head"><h2 class="widget-title">${icon("calendar")}${fmt(first,{month:"long",year:"numeric"})}</h2>
-    <div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}${setup}${add}</div></div>${legend}
+    <div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}${setup}${add}</div>${legend}</div>
     <div class="month${full?" with-entries":""}">${days}</div>${foot}`);
 }
 async function loadCalendar(){
@@ -1369,7 +1370,7 @@ async function calendarMembers(){
   let config;
   try{config=await request("calendar/members")}catch(error){notify(error.message);return}
   modal("User management",`<form id="member-form" autocomplete="off">
-    <p class="subtle">Only saved numbers can add notes and calendar events by text. Changes apply to new entries.${config.members.some(m=>m.last4)?" Enter a new number to replace a masked one.":""}</p>
+    <p class="subtle">Saved numbers can add notes and events by text. Household automatically accepts pending invitations from saved email addresses, even when events overlap. Separate addresses with commas.${config.members.some(m=>m.last4)?" Leave masked contacts blank to keep them. Enter a new number or a full email list to replace them.":""}</p>
     <div id="members"></div>
     <button type="button" class="text-btn" id="add-member">${icon("plus")}Add user</button>
     <p class="form-error" role="alert"></p>
@@ -1379,12 +1380,15 @@ async function calendarMembers(){
   let sequence=0;
   function addMember(person={},index){
     const id=++sequence;
-    const used=$$("input:checked",list).map(input=>input.value);
+    const used=$$('input[type="radio"]:checked',list).map(input=>input.value);
     const color=person.color||Object.keys(eventColors).find(key=>!used.includes(key))||"1";
     list.insertAdjacentHTML("beforeend",`<fieldset class="member-row" aria-label="User ${id}">
       <label class="field">Display name<input name="name" required maxlength="40" value="${safe(person.name)}" placeholder="Name"></label>
       <label class="field">Mobile number<input name="number" type="tel" ${person.last4?"":"required"} value="${safe(person.number)}" placeholder="${person.last4?"••• ••• "+safe(person.last4):"(555) 010-0101"}"></label>
       ${btn("removeMember","trash","Remove user","square soft")}
+      <label class="field member-emails">Email addresses<input name="emails" type="email" multiple autocapitalize="none" spellcheck="false"
+        value="${safe(person.emails?.join(", "))}" placeholder="${person.emailCount?`${person.emailCount} saved`:"home@example.com, work@example.com"}"></label>
+      ${person.emailCount?'<label class="clear-emails"><input type="checkbox" name="clearEmails"> Remove saved email addresses</label>':""}
       <div class="member-colors" role="radiogroup" aria-label="User color">
         ${Object.entries(eventColors).map(([key,[label,hex]])=>`<label title="${label}" style="--member:${hex}">
           <input type="radio" name="color-${id}" value="${key}" aria-label="${label}" ${key===color?"checked":""}>${icon("check")}</label>`).join("")}
@@ -1394,6 +1398,8 @@ async function calendarMembers(){
     const row=list.lastElementChild;
     if(person.last4)row.dataset.index=index;
     enableKeyboard(row);
+    const clear=$("[name=clearEmails]",row);
+    if(clear)clear.onchange=()=>{$("[name=emails]",row).disabled=clear.checked};
     row.onchange=e=>{if(e.target.type==="radio")$("output",row).textContent=eventColors[e.target.value][0]};
     $("button",row).onclick=()=>{row.remove();$("#add-member").focus()};
   }
@@ -1402,14 +1408,20 @@ async function calendarMembers(){
   $("#add-member").onclick=()=>{addMember();$("input",list.lastElementChild).focus()};
   form.onsubmit=async e=>{
     e.preventDefault();
-    const members=$$(".member-row",list).map(row=>({name:$("[name=name]",row).value,
-      number:$("[name=number]",row).value,color:$("input:checked",row).value,
-      index:row.dataset.index&&Number(row.dataset.index)}));
+    const members=$$(".member-row",list).map(row=>{
+      const input=$("[name=emails]",row), masked=$("[name=clearEmails]",row);
+      const emails=input.value?input.value.split(","):[];
+      return {name:$("[name=name]",row).value,number:$("[name=number]",row).value,
+        color:$('input[type="radio"]:checked',row).value,index:row.dataset.index&&Number(row.dataset.index),
+        emails:masked?.checked?[]:masked&&!emails.length?undefined:emails};
+    });
     e.submitter.disabled=true;
     try{
       await calendarPost("members",{members,revision:config.revision});
       if(form.isConnected)panel.close();
       sync();
+      loadCalendar();
+      loadUpcoming();
       notify(members.length?"Users saved":"No numbers can add notes or events by text");
     }catch(error){$(".form-error",form).textContent=error.message;e.submitter.disabled=false}
   };
@@ -1434,7 +1446,7 @@ async function calendarSetup(result){
     <form id="sms-form" autocomplete="off">
       <h3>Twilio texts</h3>
       <p>In <a href="https://console.twilio.com/" target="_blank" rel="noopener">Twilio</a>, add your number to a Messaging Service and choose “Receive the message”. Grant the restricted key only <code>twilio/messaging/messages/list</code>.</p>
-      <p>${config.members.length?`${config.members.length} approved mobile number${config.members.length===1?"":"s"}.`:"No numbers approved yet."} Manage names, numbers and colors in <a href="/calendar-members">User management</a>.</p>
+      <p>${config.members.length?`${config.members.length} approved mobile number${config.members.length===1?"":"s"}.`:"No numbers approved yet."} Manage names, numbers, emails and colors in <a href="/calendar-members">User management</a>.</p>
       <label class="field">Twilio number<input required name="number" type="tel" placeholder="+1 555 010 0100" value="${safe(config.number)}"></label>
       <label class="field">Account SID<input required name="account" placeholder="AC…" value="${safe(config.account)}"></label>
       <label class="field">Restricted key SID<input required name="key" placeholder="SK…" value="${safe(config.key)}"></label>
@@ -1920,7 +1932,7 @@ function renderSettings(){
     <section>
       <button data-act="edit">${icon("layout")}Home layout${icon("next")}</button>
       <button data-act="location">${icon("location")}Weather location<small>${safe(state.place.name)}</small>${icon("next")}</button>
-      <button data-act="calendarMembers">${icon("people")}User management<small>Phone numbers &amp; colors</small>${icon("next")}</button>
+      <button data-act="calendarMembers">${icon("people")}User management<small>Phone numbers, emails &amp; colors</small>${icon("next")}</button>
       ${onMac?`<a href="/calendar-setup">${icon("calendar")}Household calendar${icon("next")}</a>`:""}
       ${onMac?`<a href="/climate-setup">${icon("thermometer")}Thermostat &amp; Fan${icon("next")}</a>`:""}
       ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}

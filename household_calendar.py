@@ -166,6 +166,8 @@ def member_settings(*, local):
         members = []
         for number, member in settings.get("members", {}).items():
             contact = {"number": number} if local else {"last4": number[-4:]}
+            if member.get("emails"):
+                contact.update({"emails": member["emails"]} if local else {"emailCount": len(member["emails"])})
             members.append({"name": member["name"], "color": member["color"], **contact})
         return {"members": members, "revision": settings.get("member_revision", 0)}
 
@@ -175,6 +177,7 @@ def configure_members(body):
     if not isinstance(rows, list):
         raise ValueError("Enter the calendar members.")
     members = {}
+    claimed = set()
     now = int(time.time())
     with lock:
         revision = settings.get("member_revision", 0)
@@ -186,10 +189,8 @@ def configure_members(body):
             if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ("name", "number", "color")):
                 raise ValueError("Enter a name, mobile number and color for each person.")
             index = row.get("index")
-            if not row["number"] and type(index) is int and 0 <= index < len(numbers):
-                number = numbers[index]
-            else:
-                number = phone(row["number"])
+            original = numbers[index] if type(index) is int and 0 <= index < len(numbers) else None
+            number = original if original and not row["number"] else phone(row["number"])
             name = row["name"].strip()
             if not 1 <= len(name) <= 40 or sum(c.isdigit() for c in name) >= 7:
                 raise ValueError("Use a display name of up to 40 characters without a phone number.")
@@ -199,8 +200,20 @@ def configure_members(body):
                 raise ValueError("Use the person’s mobile number instead of the Twilio number.")
             if row["color"] not in event_colors:
                 raise ValueError("Choose a calendar color for each person.")
-            members[number] = {"name": name, "color": row["color"], "since": previous.get(number, {}).get("since", now)}
+            emails = row.get("emails", previous.get(original or number, {}).get("emails", []))
+            if not isinstance(emails, list) or not all(isinstance(value, str) for value in emails):
+                raise ValueError("Enter a list of email addresses.")
+            emails = list(dict.fromkeys(value.strip().lower() for value in emails))
+            for address in emails:
+                if len(address) > 254 or not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>.]+(?:\.[^@\s,;<>.]+)+", address):
+                    raise ValueError("Check the email addresses and separate them with commas.")
+                if address in claimed:
+                    raise ValueError("Two people have the same email address. Use it for only one person.")
+                claimed.add(address)
+            members[number] = {"name": name, "color": row["color"], "emails": emails,
+                               "since": previous.get(number, {}).get("since", now)}
         save(members=members, member_revision=revision + 1)
+        months.clear()
     wake.set()
 
 
@@ -436,7 +449,8 @@ def event_payload(item):
         member = payload.pop("member") or {}
         payload["colorId"] = member.get("color")
         payload["extendedProperties"] = {"private": {"homeboardName": member.get("name"),
-                                                     "homeboardColor": member.get("color")}}
+                                                     "homeboardColor": member.get("color"),
+                                                     "homeboardUnassigned": None if member else "true"}}
     return payload
 
 
@@ -455,6 +469,16 @@ def post_event(key, item):
 def calendar_members():
     return [{"name": m["name"], "color": m["color"]} for m in settings.get("members", {}).values()
             if m["name"] and m["color"] in event_colors]
+
+
+def invitation_member(item):
+    organizer = item.get("organizer", {})
+    email = organizer.get("email", "").strip().lower()
+    if not email or organizer.get("self") or email == settings["google"]["id"].lower():
+        return
+    for member in settings.get("members", {}).values():
+        if email in member.get("emails", []):
+            return {"name": member["name"], "color": member["color"]}
 
 
 def form_event(body):
@@ -577,6 +601,39 @@ def post_events():
             save(queue=queue)
 
 
+def accept_invitations():
+    if not any(m.get("emails") for m in settings.get("members", {}).values()):
+        return
+    params = {"timeMin": datetime.fromtimestamp(time.time(), zone).isoformat(timespec="seconds"),
+              "fields": "nextPageToken,items(id,etag,status,organizer(email,self),attendees(email,self,responseStatus))",
+              "maxAttendees": 1, "maxResults": 2500}
+    calendar_id = settings["google"]["id"]
+    failed = False
+    while True:
+        page = google(access_token(), events_path() + "?" + urlencode(params))
+        for item in page.get("items", []):
+            if item.get("status") == "cancelled" or not invitation_member(item):
+                continue
+            if not any(guest.get("self") and guest.get("email", "").lower() == calendar_id.lower()
+                       and guest.get("responseStatus") == "needsAction" for guest in item.get("attendees", [])):
+                continue
+            response = {"attendeesOmitted": True, "attendees": [{"email": calendar_id, "responseStatus": "accepted"}]}
+            try:
+                google(access_token(), events_path() + "/" + quote(item["id"], safe=""), response,
+                       method="PATCH", etag=item["etag"])
+            except HTTPError as error:
+                error.close()
+                if error.code not in (404, 410, 412):
+                    failed = True
+            with lock:
+                months.clear()
+        if not page.get("nextPageToken"):
+            break
+        params["pageToken"] = page["nextPageToken"]
+    if failed:
+        raise OSError("Unable to respond to all invitations.")
+
+
 def poll(add_notes):
     global sync_error
     while True:
@@ -603,6 +660,10 @@ def poll(add_notes):
                 post_events()
             except (OSError, HTTPException, KeyError, ValueError, TypeError):
                 problem = "Google Calendar sync paused. Unsent entries are saved for retry."
+            try:
+                accept_invitations()
+            except (OSError, HTTPException, KeyError, ValueError, TypeError):
+                problem = problem or "Could not accept calendar invitations. Homeboard will retry."
         sync_error = problem
         wake.wait(30)
 
@@ -649,7 +710,7 @@ def calendar_items(first, after, now):
     today = datetime.fromtimestamp(now, zone).date()
     begin = first or today.replace(day=1)
     params = {"singleEvents": "true", "timeZone": zone.key, "orderBy": "startTime",
-              "fields": "nextPageToken,items(id,etag,status,summary,description,start,end,extendedProperties/private)",
+              "fields": "nextPageToken,items(id,etag,status,summary,description,start,end,organizer(email,self),extendedProperties/private)",
               "timeMin": datetime.combine(begin, datetime.min.time(), zone).isoformat(),
               "maxResults": 2500 if first else 64}
     if after:
@@ -704,6 +765,10 @@ def load_events(first):
         name, color = props.get("homeboardName"), props.get("homeboardColor")
         if name and color in event_colors:
             entry["member"] = {"name": name, "color": color}
+        elif props.get("homeboardUnassigned") != "true":
+            member = invitation_member(item)
+            if member:
+                entry["member"] = member
         if first is None:
             if finish.timestamp() <= now:
                 continue
@@ -758,6 +823,9 @@ def calendar_data(month):
 
 def setup_data():
     config = settings.get("twilio", {})
+    users = member_settings(local=True)
+    for member in users["members"]:
+        member.pop("emails", None)
     return {"connected": "google" in settings, "account": config.get("account", ""),
             "key": config.get("key", ""), "number": config.get("number", ""),
-            **member_settings(local=True), "error": sync_error}
+            **users, "error": sync_error}

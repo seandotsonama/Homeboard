@@ -49,6 +49,14 @@ class CalendarTest(unittest.TestCase):
                     return io.BytesIO()
                 self.assertEqual(request.get_method(), "PATCH")
                 changes = json.loads(request.data)
+                if "attendees" in changes:
+                    self.assertEqual(changes, {"attendeesOmitted": True,
+                                               "attendees": [{"email": "family@example.com", "responseStatus": "accepted"}]})
+                    guest = next(a for a in current["attendees"] if a.get("self"))
+                    self.assertEqual(guest["responseStatus"], "needsAction")
+                    guest["responseStatus"] = "accepted"
+                    current["etag"] = '"accepted"'
+                    return io.BytesIO(json.dumps(current).encode())
                 for field in ("start", "end"):
                     changes[field] = {k: v for k, v in changes[field].items() if v is not None}
                 current.update(changes, etag='"changed"')
@@ -295,6 +303,63 @@ class CalendarTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "same number"):
             household.configure_members(editor)
         self.assertEqual(household.setup_data(), before)
+
+    def test_invitation_addresses_and_explicit_assignment(self):
+        for key, sender in enumerate(("Sam@Example.com", "work@example.com", "alex@example.com", "other@example.com")):
+            self.events[str(key)] = {"id": str(key), "etag": '"initial"', "summary": str(key),
+                                     "start": {"date": "2027-01-29"}, "end": {"date": "2027-02-01"},
+                                     "organizer": {"email": sender}, "attendees": [{"email": "sam@example.com"}]}
+        self.assertNotIn("member", household.calendar_data("2027-01")["events"][0])
+        self.members[0]["emails"] = [" sam@Example.com ", "WORK@example.com"]
+        self.members[1]["emails"] = ["alex@example.com"]
+        household.configure_members({"members": self.members, "revision": 1})
+        editor = household.member_settings(local=True)
+        self.assertEqual(editor["members"][0]["emails"], ["sam@example.com", "work@example.com"])
+        editor["members"][1]["emails"] = [" Work@example.com "]
+        with self.assertRaisesRegex(ValueError, "same email"):
+            household.configure_members(editor)
+        shared = household.member_settings(local=False)
+        self.assertEqual(shared["members"][0]["emailCount"], 2)
+        shared["members"] = [dict(row, index=i, number="") for i, row in enumerate(shared["members"])]
+        household.configure_members(shared)
+        data, upcoming = household.calendar_data("2027-01"), household.calendar_data(None)
+        self.assertNotIn("@", json.dumps([data, upcoming, shared, household.setup_data()]))
+        sam, alex = data["members"]
+        self.assertEqual([e.get("member") for e in upcoming["events"]], [sam, sam, alex, None])
+        self.assertEqual([e["day"] for e in data["events"] if e["id"] == "0"],
+                         ["2027-01-29", "2027-01-30", "2027-01-31"])
+        self.assertFalse(household.calendar_data("2027-02")["events"])
+        for member in (alex, None):
+            entry = household.calendar_data("2027-01")["events"][0]
+            household.change_event({**entry, "date": entry["startDay"], "endDate": entry["endDay"],
+                                    "allDay": True, "member": member}, deleting=False)
+            self.assertEqual(household.calendar_data(None)["events"][0].get("member"), member)
+
+    def test_poll_accepts_only_pending_household_invites_once(self):
+        self.members[0]["emails"] = ["sam@example.com", "work@example.com"]
+        household.configure_members({"members": self.members, "revision": 1})
+        for key in ("open", "overlap", "declined", "tentative", "unknown", "removed", "cancelled", "ours"):
+            day = 24 if key == "open" else 22
+            status = key if key in ("declined", "tentative") else "needsAction"
+            self.events[key] = {"id": key, "etag": '"initial"', "status": "cancelled" if key == "cancelled" else "confirmed",
+                                "start": {"date": f"2026-12-{day}"}, "end": {"date": f"2026-12-{day+1}"},
+                                "organizer": {"email": "Sam@example.com", "self": key == "ours"},
+                                "attendees": [{"email": "work@example.com", "responseStatus": "declined"},
+                                              {"email": "family@example.com", "self": True, "responseStatus": status}]}
+        self.events["overlap"]["organizer"]["email"] = "work@example.com"
+        self.events["unknown"]["organizer"]["email"] = "unknown@example.com"
+        self.events["removed"]["attendees"].pop()
+        for _ in range(2):
+            with patch.object(household.wake, "wait", side_effect=StopIteration), self.assertRaises(StopIteration):
+                household.poll(self.fail)
+            self.assertFalse(household.sync_error)
+            household.settings.clear()
+            with patch.object(household.threading.Thread, "start"):
+                household.start(self.fail)
+        self.assertEqual([key for key, item in self.events.items() if item["attendees"][-1]["responseStatus"] == "accepted"],
+                         ["open", "overlap"])
+        self.assertTrue(all(e["attendees"][0]["responseStatus"] == "declined" for e in self.events.values()))
+        self.assertEqual(len([c for c in household.urlopen.call_args_list if c.args[0].get_method() == "PATCH"]), 2)
 
     def test_shared_user_edit_keeps_the_right_number_and_rejects_stale_changes(self):
         editor = household.member_settings(local=False)
