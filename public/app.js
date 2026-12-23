@@ -388,7 +388,6 @@ function radarView(big=false){
       ${big?"":'<button class="map-click" data-act="map" aria-label="Expand radar"></button>'}
       <div class="map-tools">
         ${btn("zoomIn","plus","Zoom in","zoom") + btn("zoomOut","minus","Zoom out","zoom")}
-        ${big?"":btn("map","full","Expand radar","zoom")}
       </div>
       <div class="credits"><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a target="_blank" rel="noopener" href="https://www.rainviewer.com/">Radar by RainViewer</a></div>
     </div>
@@ -1795,7 +1794,7 @@ function renderBoard(){
     const editing=draft?`<button class="shield" data-pick="${id}" aria-label="Move ${label}"><span>${icon("grip")}${label}</span></button>
       <button class="remove-card" data-hide="${id}" aria-label="Hide ${label}" title="Hide ${label}">${icon("minus")}</button>
       ${i<row.length-1?`<div class="divider col-split" tabindex="0" role="separator" aria-label="Resize ${label} horizontally" aria-orientation="vertical" data-cell="${r},${i}"></div>`:""}`:"";
-    const expand=all?`<button class="expand" data-page="${id}" aria-label="Open ${label}">${icon("full")}</button>`:"";
+    const expand=all||(!view&&!draft)?`<button class="expand" data-page="${id}" aria-label="Open ${label}">${icon("full")}</button>`:"";
     return `<article class="widget ${id}-widget" id="${id==="music"?"music-preview":id}" aria-label="${label}"><div class="body" ${draft||all?"inert":""}><div class="empty">Loading ${label.toLowerCase()}…</div></div>${editing}${expand}</article>`;
   }).join("")}${draft&&rows.length===2&&!r?'<div class="divider row-split" tabindex="0" role="separator" aria-label="Resize row heights" aria-orientation="horizontal" data-cell="height"></div>':""}</section>`).join("");
   if(all&&player){player.hidden=true;board.append(player)}
