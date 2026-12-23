@@ -1,7 +1,7 @@
 "use strict";
 const $ = (q, parent = document) => parent.querySelector(q);
 const $$ = (q, parent = document) => [...parent.querySelectorAll(q)];
-const board = $("#board"), panel = $("#panel"), root = document.documentElement;
+const board = $("#board"), dock = $("#dock"), panel = $("#panel"), root = document.documentElement;
 const screenOnly = location.pathname === "/display";
 const defaults = { rows: [[["weather",4],["radar",4],["notes",4]],[["timer",4],["cameras",4],["upcoming",4]]], split: 50 };
 const widgets = {
@@ -10,21 +10,24 @@ const widgets = {
   notes:["Notes","note","Shared, editable sticky notes"],
   lights:["Lights","bulb","See and switch household lights"],
   timer:["Timer","timer","Two countdowns or alarms on this screen"],
-  news:["Top stories","news","Headlines by topic from BBC News"],
+  climate:["Thermostat & Fan","thermometer","Temperature and fan controls coming soon"],
   cameras:["Blink cameras","camera","Latest snapshots and live video on tap"],
-  upcoming:["Up Next","calendar","Next four household calendar events"],
+  upcoming:["Up Next","list","Next four household calendar events"],
   calendar:["Calendar","calendar","Household events and notes by text"]
 };
 const pages={
-  home:["Home","home"],calendar:widgets.calendar,music:["Music","music"],weather:["Weather","weather"],radar:widgets.radar,
-  cameras:["Cameras","camera"],lights:widgets.lights,notes:widgets.notes,timer:widgets.timer,news:["News","news"],settings:["Settings","gear"]
+  home:["Home","home"],all:["All Widgets","grid"],calendar:widgets.calendar,music:["Music","music"],
+  climate:["Climate","thermometer"],lights:widgets.lights,weather:["Weather","weather"],radar:widgets.radar,
+  notes:widgets.notes,timer:widgets.timer,cameras:["Cameras","camera"],upcoming:widgets.upcoming,settings:["Settings","gear"]
 };
-const linkedPages=["music","calendar","lights"];
+const linkedPages=["music","calendar","lights","all"];
+let beforeAll="home";
 const paths = {
   bulb:'<path d="M9 17c0-3.5-4-4.2-4-9a7 7 0 0 1 14 0c0 4.8-4 5.5-4 9Z"/><path d="M9.5 20h5m-4 2.5h3"/>',
   people:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 4 5v1"/>',
   music:'<path d="M9 18V5l12-3v13M9 9l12-3"/><ellipse cx="5.5" cy="18.5" rx="3.5" ry="2.5"/><ellipse cx="17.5" cy="15.5" rx="3.5" ry="2.5"/>',
-  menu:'<path d="M3 5.5h18M3 12h18M3 18.5h18"/>',
+  grid:'<g fill="currentColor" stroke="none">'+[3,10,17].flatMap(x=>[3,10,17].map(y=>`<rect x="${x}" y="${y}" width="4" height="4" rx="1"/>`)).join("")+'</g>',
+  list:'<path d="M10 5h11M10 12h11M10 19h11"/><circle cx="4" cy="5" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="19" r="1"/>',
   home:'<path d="m2.5 10.5 8.2-7.1a2 2 0 0 1 2.6 0l8.2 7.1M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9"/>',
   gear:'<path d="M10 2h4l.6 2.7 2 .9 2.4-1.3 2.7 3-1.5 2.3.6 2 2.2 1-.9 3.9-2.7.1-1.4 1.7.4 2.5-3.6 1.7-1.7-2h-2.2l-1.7 2-3.6-1.7.4-2.5-1.4-1.7-2.7-.1L1 12.6l2.2-1 .6-2-1.5-2.3 2.7-3 2.4 1.3 2-.9Z"/><circle cx="12" cy="12" r="3.5"/>',
   weather:'<circle cx="15.5" cy="8.5" r="4"/><path d="M15.5 1v1M8 8.5h1m13 0h1M10.2 3.2l.7.7m9.2 9.2.7.7m0-10.6-.7.7"/><path fill="var(--panel)" d="M5.5 21a3.5 3.5 0 0 1-.2-7 5 5 0 0 1 9.8.7 3.2 3.2 0 1 1 .4 6.3Z"/>',
@@ -35,7 +38,8 @@ const paths = {
   layout:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   radar:'<circle cx="12" cy="12" r="9.6"/><path d="M16.8 10A5.2 5.2 0 1 1 14 7.2M12 12l6.6-6.6"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
   note:'<path d="M14 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8Zm0 0v-5a2 2 0 0 1 2-2h5M8 8h8m-8 4h3"/>',
-  news:'<path d="M4 20a2 2 0 0 1-2-2V6h4m0 12a2 2 0 0 1-2 2h15q2 0 2-2V3H6v15Zm4-11h7m-7 4h7m-7 4h3m3 0h1"/>',
+  thermometer:'<path d="M14 13.5V5a3 3 0 0 0-6 0v8.5a5 5 0 1 0 6 0ZM11 8v9m7-12h2m-2 4h1"/><circle cx="11" cy="17.5" r="1" fill="currentColor"/>',
+  fan:'<circle cx="12" cy="12" r="2"/>'+[0,90,180,270].map(a=>`<path transform="rotate(${a} 12 12)" d="M10.5 10.5C6 6.5 8.5 2 13 2c3 0 4 2.5 2.2 4.2-1.3 1.2-2.2 2-2.3 4"/>`).join(""),
   settings:'<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>',
   camera:'<rect x="2" y="5" width="13.5" height="14" rx="3"/><path d="m15.5 10 6-3.4v10.8l-6-3.4"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h1m3 0h1m3 0h1"/>',
@@ -61,10 +65,12 @@ const paths = {
 const icon = name => `<svg class="icon icon-${name}" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 const safe = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const btn = (action, glyph, title, cls="square") => `<button type="button" class="${cls}" data-act="${action}" aria-label="${title}" title="${title}">${icon(glyph)}</button>`;
-const titleBar = (key, controls="") => `<div class="widget-head"><h2 class="widget-title">${icon(widgets[key][1])}${widgets[key][0]}</h2>${controls}</div>`;
-let state, draft, past=[], future=[], picked=null, weather, stories=[], frames=[], monthOffset=0;
-let toastID, searchID, saving=false, newsID=0, weatherID=0, radarID=0;
-const topics=["U.S.","World","Business","Technology","Science"];
+function titleBar(key,controls=""){
+  const [label,glyph]=widgets[key]||pages[key];
+  return `<div class="widget-head"><h2 class="widget-title">${icon(glyph)}${label}</h2>${controls}</div>`;
+}
+let state, draft, past=[], future=[], picked=null, weather, frames=[], monthOffset=0;
+let toastID, searchID, saving=false, weatherID=0, radarID=0;
 const colors=["yellow","mint","blue","rose","lilac"];
 const onMac = ["127.0.0.1","localhost"].includes(location.hostname);
 const setupURL = "http://127.0.0.1:8787/blink";
@@ -76,6 +82,9 @@ const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
 root.classList.toggle("display",screenOnly);
 root.classList.toggle("dark", localStorage.getItem("homeboard-theme")==="dark");
 $$("[data-i]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.i)));
+dock.innerHTML=Object.entries(pages).filter(([key])=>key!=="settings").map(([key,[label,glyph]])=>
+  `<button data-page="${key}" aria-controls="board" ${key==="climate"?'title="Thermostat & Fan"':""}>
+    ${icon(glyph)}<span>${label}</span>${key==="lights"?"<small hidden></small>":""}</button>`).join("");
 
 function clock(){
   const now=new Date(), time=shortTime(now).split(/\s+/);
@@ -168,11 +177,6 @@ function modal(title,body,kind=""){
   panel.scrollTop=0;
   $("[autofocus]",panel)?.focus();
 }
-function openMenu(){
-  const active=board.dataset.view||"home";
-  modal("Homeboard",`<nav aria-label="Main">${Object.entries(pages).map(([key,[label,glyph]])=>
-    `<button data-page="${key}" ${key===active?'aria-current="page"':""}>${icon(glyph)}${label}</button>`).join("")}</nav>`,"drawer");
-}
 panel.addEventListener("click",e=>{
   if(e.target!==panel||$("#keyboard",panel))return;
   const b=panel.getBoundingClientRect();
@@ -182,7 +186,7 @@ panel.addEventListener("close",()=>{
   soundTest?.stop();soundTest=null;
   clearTimeout(searchID);
   stopVideo();
-  if(!panel.matches(".drawer"))stopRadar();
+  stopRadar();
   if(!panel.open)panel.replaceChildren();
 });
 function updateWidget(key,html){
@@ -519,35 +523,6 @@ function noteEditor(i){
     if(await save({notes})){panel.close();renderNotes();notify("Note saved")}
   };
 }
-function elapsed(t){
-  const seconds=Date.now()/1000-t;
-  if(seconds<60)return "Just now";
-  if(seconds<3600)return Math.floor(seconds/60)+" min ago";
-  if(seconds<86400)return Math.floor(seconds/3600)+" hr ago";
-  return fmt(new Date(t*1000),{month:"short",day:"numeric"});
-}
-function topicSelector(){
-  return `<label class="select"><select aria-label="News topic" style="--select-width:${Math.max(6,state.topic.length*.61+3.5)}em">${topics.map(t=>`<option ${state.topic===t?"selected":""}>${t}</option>`).join("")}</select>${icon("down")}</label>`;
-}
-function renderNews(){
-  const list=stories.map((story,i)=>`<button data-story="${i}" class="story"><span class="story-image">${icon("news")}${story.image?`<img alt="" loading="lazy" src="${safe(story.image)}">`:""}</span><span class="story-text"><b>${safe(story.title)}</b><small><span>BBC News</span> · ${elapsed(story.published)}</small></span></button>`).join("");
-  updateWidget("news",titleBar("news",topicSelector())+(list?`<div class="stories scroll">${list}</div>`:'<div class="empty">Loading headlines…</div>'));
-}
-function readStory(i){
-  const s=stories[i];
-  modal("BBC News",`<div class="subtle">${state.topic} · ${elapsed(s.published)}</div><h3 class="headline">${safe(s.title)}</h3><p class="reader">${safe(s.summary)}</p>
-  <div class="form-actions"><button data-story="${(i+1)%stories.length}" class="secondary">Next story</button><a class="button primary" target="_blank" rel="noopener noreferrer" href="${safe(s.link)}">Read on BBC</a></div>`);
-}
-document.addEventListener("error",e=>{if(e.target.matches?.(".story-image img"))e.target.remove()},true);
-document.addEventListener("change",async e=>{
-  if(e.target.matches("#news select,#settings select")){
-    const topic=e.target.value;
-    if(screenOnly)state.topic=topic;
-    else if(!await save({topic})){e.target.value=state.topic;return}
-    stories=[];
-    if($("#news")){renderNews();loadNews()}
-  }
-});
 const blinkRequest = (route,body={}) => request("blink/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 const thumbURL = c => "/api/blink/image/"+encodeURIComponent(c.id)+"?v="+c.image;
 function snapshotTime(c){
@@ -785,6 +760,11 @@ function memberLabels(members){
 let lightStates, lightRead=0;
 const switching=new Set();
 function renderLights(){
+  const badge=$("[data-page=lights] small",dock);
+  const on=lightStates?.filter(light=>light.on===true).length;
+  badge.hidden=!on;
+  badge.textContent=on||"";
+  badge.parentElement.setAttribute("aria-label",on?`Lights, ${on} on`:"Lights");
   const list=$("#lights .light-list");
   if(!list)return;
   const count=$("#lights .light-count");
@@ -822,7 +802,7 @@ function renderLights(){
   });
 }
 async function loadLights(){
-  if(!$("#lights")||document.hidden||switching.size)return;
+  if(document.hidden||switching.size)return;
   const read=++lightRead;
   let rows;
   try{rows=await request("lights")}
@@ -849,6 +829,20 @@ async function switchLight(name){
     renderLights();
     if(light.on===null)loadLights();
   }
+}
+async function loadMusicPreview(){
+  const preview=$("#music-preview .now-playing");
+  if(!preview||document.hidden||preview.hasAttribute("aria-busy"))return;
+  preview.setAttribute("aria-busy","true");
+  try{
+    const {rooms}=await request("music/state");
+    const room=rooms.find(r=>r.online&&r.playing&&r.source!=="TV")||rooms.find(r=>r.online&&r.loaded)||rooms.find(r=>r.online);
+    const title=room?.title||(room?"Ready to play":"No rooms connected");
+    const detail=room?[room.name,room.artist].filter(Boolean).join(" · "):"Open Music to set up Sonos";
+    preview.innerHTML=`<span class="music-cover">${icon("music")}${room?.art?`<img alt="" referrerpolicy="no-referrer" src="${safe(room.art)}">`:""}</span>
+      <div><b>${safe(title)}</b><small>${safe(detail)}</small></div>`;
+  }catch{preview.textContent="Sonos unavailable"}
+  finally{preview.removeAttribute("aria-busy")}
 }
 let upcomingData, upcomingRefresh;
 function renderUpcoming(){
@@ -1414,6 +1408,8 @@ function tickTimer(){
   const alarm=pending.find(t=>t.end+ringLimit>now);
   nextTimer=pending[0];
   if(nextTimer?.end+ringLimit<=now&&pending[1]?.end<=now)nextTimer=pending[1];
+  $("#countdown").hidden=!nextTimer;
+  if(nextTimer)$("#countdown span").textContent=nextTimer.duration?timerText(Math.max(0,nextTimer.end-now)):shortTime(new Date(nextTimer.end));
   for(const [timer,{sources}] of announcements){
     if(timers.includes(timer)&&nextTimer.end>now)continue;
     for(const source of sources)source.stop();
@@ -1605,17 +1601,6 @@ async function loadWeather(){
     weather=data;renderWeather();
   }catch{if(id===weatherID)errorView("weather")}
 }
-async function loadNews(){
-  const id=++newsID;
-  try{
-    const data=await request("news?topic="+encodeURIComponent(state.topic));
-    if(id!==newsID)return;
-    if(!data.length)throw new Error();
-    const prev=$("#news .stories")?.scrollTop||0;
-    stories=data;renderNews();
-    if($("#news .stories"))$("#news .stories").scrollTop=prev;
-  }catch{if(id===newsID)errorView("news")}
-}
 async function loadRadar(){
   const id=++radarID;
   try{
@@ -1737,7 +1722,6 @@ function renderSettings(){
     <section>
       <button data-act="edit">${icon("layout")}Home layout${icon("next")}</button>
       <button data-act="location">${icon("location")}Weather location<small>${safe(state.place.name)}</small>${icon("next")}</button>
-      <div>${icon("news")}News topic${topicSelector()}</div>
       <button data-act="calendarMembers">${icon("people")}User management<small>Phone numbers &amp; colors</small>${icon("next")}</button>
       ${onMac?`<a href="/calendar-setup">${icon("calendar")}Household calendar${icon("next")}</a>`:""}
       ${onMac?`<a href="/blink">${icon("camera")}Blink cameras${icon("next")}</a>`:""}
@@ -1778,34 +1762,50 @@ function frameVolume(){
 function renderBoard(){
   mapWatch.disconnect();
   const view=board.dataset.view;
-  $("#normal [data-page=home]").hidden=!view;
+  const all=view==="all";
+  dock.hidden=!!draft;
+  for(const button of $$("button",dock)){
+    if(button.dataset.page===(view||"home"))button.setAttribute("aria-current","page");
+    else button.removeAttribute("aria-current");
+  }
+  $("[data-page=all]",dock).setAttribute("aria-pressed",all);
   $("#normal .calendar-members").hidden=!!view;
   $('#normal [data-act="edit"]').hidden=!!view;
-  document.title=view?pages[view][0]+" · Homeboard":"Homeboard";
-  board.setAttribute("aria-label",view?pages[view][0]:"Home dashboard");
+  const title=view==="climate"?widgets.climate[0]:view?pages[view][0]:"Home";
+  document.title=view?title+" · Homeboard":"Homeboard";
+  board.setAttribute("aria-label",view?title:"Home dashboard");
+  board.setAttribute("aria-busy","false");
+  const player=$("#music");
   if(view==="music"){
-    if(!$("#music")){
+    if(player){
+      if(player.hidden){board.replaceChildren(player);player.hidden=false}
+    }else{
       board.innerHTML='<section id="music" aria-label="Sonos music player"></section>';
-      const player=$("#music");
-      import("./music.js").then(module=>{if(player.isConnected)module.mount(player)})
-        .catch(()=>player.textContent="Music could not load. Refresh the page to try again.");
+      const host=$("#music");
+      import("./music.js").then(module=>{if(host.isConnected)module.mount(host)})
+        .catch(()=>host.textContent="Music could not load. Refresh the page to try again.");
     }
-    board.setAttribute("aria-busy","false");
     return;
   }
   if(view==="settings")return renderSettings();
-  const rows=view?[[[view,12]]]:(draft||state.layout).rows;
+  const rows=all?[...defaults.rows,[["calendar"],["music"],["climate"]]]:view?[[[view,12]]]:(draft||state.layout).rows;
   picked=null;
-  board.innerHTML=rows.map((row,r)=>`<section class="row" aria-label="Row ${r+1}">${row.map(([id,w],i)=>{
-    const label=widgets[id][0];
+  board.innerHTML=rows.map((row,r)=>`<section class="row" aria-label="Row ${r+1}">${row.map(([id],i)=>{
+    const label=(widgets[id]||pages[id])[0];
     const editing=draft?`<button class="shield" data-pick="${id}" aria-label="Move ${label}"><span>${icon("grip")}${label}</span></button>
       <button class="remove-card" data-hide="${id}" aria-label="Hide ${label}" title="Hide ${label}">${icon("minus")}</button>
       ${i<row.length-1?`<div class="divider col-split" tabindex="0" role="separator" aria-label="Resize ${label} horizontally" aria-orientation="vertical" data-cell="${r},${i}"></div>`:""}`:"";
-    return `<article class="widget ${id}-widget" id="${id}" aria-label="${label}"><div class="body" ${draft?"inert":""}><div class="empty">Loading ${label.toLowerCase()}…</div></div>${editing}</article>`;
+    const expand=all?`<button class="expand" data-page="${id}" aria-label="Open ${label}">${icon("full")}</button>`:"";
+    return `<article class="widget ${id}-widget" id="${id==="music"?"music-preview":id}" aria-label="${label}"><div class="body" ${draft||all?"inert":""}><div class="empty">Loading ${label.toLowerCase()}…</div></div>${editing}${expand}</article>`;
   }).join("")}${draft&&rows.length===2&&!r?'<div class="divider row-split" tabindex="0" role="separator" aria-label="Resize row heights" aria-orientation="horizontal" data-cell="height"></div>':""}</section>`).join("");
+  if(all&&player){player.hidden=true;board.append(player)}
   if(!view)applySizes();
   controls();
-  renderWeather();renderNews();renderNotes();renderCameras();renderCalendar();renderTimer();
+  renderWeather();renderNotes();renderCameras();renderCalendar();renderTimer();
+  if($("#climate")){
+    updateWidget("climate",titleBar("climate")+`<div class="empty">${icon("fan")}Controls coming soon</div>`);
+  }
+  if(all)updateWidget("music-preview",titleBar("music")+'<div class="now-playing">Checking Sonos…</div>');
   if($("#lights")){
     const expand=view?"":icon("next")+'<button class="open-lights" data-page="lights" aria-label="Open all lights"></button>';
     updateWidget("lights",titleBar("lights",`<div class="pair"><span class="light-count"></span>${expand}</div>`)+
@@ -1822,10 +1822,8 @@ function renderBoard(){
   if($("#radar"))renderRadar();
   if(draft){
     if($("#weather")&&!weather)loadWeather();
-    if($("#news")&&!stories.length)loadNews();
     if($("#radar")&&!frames.length)loadRadar();
   }
-  board.setAttribute("aria-busy","false");
 }
 function startEdit(){
   stopRadar();
@@ -1977,14 +1975,19 @@ document.addEventListener("keydown",e=>{
 });
 function openPage(page){
   panel.close();
-  if(page===(board.dataset.view||"home"))return;
+  const current=board.dataset.view||"home";
+  if(page==="all"){
+    if(current==="all")page=beforeAll;
+    else beforeAll=current;
+  }
+  if(page===current)return;
   stopRadar();
   if(linkedPages.includes(page))history.replaceState(null,"",location.pathname+"#"+page);
   else if(linkedPages.includes(location.hash.slice(1)))history.replaceState(null,"",location.pathname);
   if(page==="home")delete board.dataset.view;else board.dataset.view=page;
   renderBoard();refresh();loadBlink();
   window.scrollTo(0,0);
-  $('[data-act="menu"]').focus({preventScroll:true});
+  $(`button[data-page="${page}"]`,dock)?.focus({preventScroll:true});
 }
 window.addEventListener("hashchange",()=>{
   if(!state||draft||!["/","/display"].includes(location.pathname))return;
@@ -1997,7 +2000,7 @@ document.addEventListener("click",async e=>{
   if(!b||b.disabled||ignoreClick||!state)return;
   const d=b.dataset;
   if(b.matches(".open-calendar"))monthOffset=0;
-  if(d.page==="timer"||d.act==="timer")return timerPopup();
+  if(d.act==="timer")return timerPopup();
   if(d.minutes&&b.closest("#timer"))return addTimer({duration:Number(d.minutes)*60000});
   const face=b.closest("[data-timer-index]");
   if(face){
@@ -2030,10 +2033,8 @@ document.addEventListener("click",async e=>{
   if(d.note!==undefined)return noteEditor(Number(d.note));
   if(d.camera!==undefined)return showCamera(d.camera);
   if(d.camPage){cameraPage+=Number(d.camPage);renderCameras();return}
-  if(d.story!==undefined)return readStory(Number(d.story));
   if(d.retry)return refresh();
   switch(d.act){
-    case "menu":openMenu();break;
     case "theme":
       root.classList.toggle("dark");
       localStorage.setItem("homeboard-theme",root.classList.contains("dark")?"dark":"light");appearance();break;
@@ -2099,11 +2100,11 @@ document.addEventListener("click",async e=>{
   }
 });
 function refresh(){
-  loadLights();
+  if(!lightStates||$("#lights"))loadLights();
+  loadMusicPreview();
   loadUpcoming();
   loadCalendar();
   if($("#weather"))loadWeather();
-  if($("#news"))loadNews();
   if($("#radar")&&!radarTimer)loadRadar();
 }
 let disconnected=false;
@@ -2120,7 +2121,6 @@ async function sync(){
       if(!disconnected)return;
     }else{
       const initial=!state;
-      if(!initial&&latest.topic!==state.topic)stories=[];
       if(!initial&&JSON.stringify(latest.place)!==JSON.stringify(state.place)){weather=null;zoom=8}
       state=latest;
       if(initial&&linkedPages.includes(location.hash.slice(1))&&["/","/display"].includes(location.pathname))board.dataset.view=location.hash.slice(1);
@@ -2170,6 +2170,6 @@ if(savedTimer){
 setInterval(clock,10000);
 setInterval(renderRain,60000);
 setInterval(sync,5000);
-setInterval(()=>{if(!draft)loadLights()},10000);
+setInterval(()=>{if(!draft){loadLights();loadMusicPreview()}},10000);
 setInterval(()=>{if(state&&!draft&&!document.hidden){refresh();renderCalendar()}},5*60*1000);
 

@@ -3,7 +3,6 @@ import re
 import socket
 import threading
 import time
-from email.utils import parsedate_to_datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -22,7 +21,6 @@ initial = {
     "revision": 0,
     "layout": {"rows": [[["weather", 4], ["radar", 4], ["notes", 4]], [["timer", 4], ["cameras", 4], ["upcoming", 4]]], "split": 50},
     "place": {"name": "Bradenton, FL", "lat": 27.49893, "lon": -82.57482},
-    "topic": "U.S.",
     "notes": [
         {"title": "Dinner on the patio", "text": "Friday at 6. Pick up limes on the way home.", "color": "yellow", "pinned": True},
         {"title": "Pool service", "text": "Leave the side gate unlocked Thursday morning.", "color": "mint", "pinned": False},
@@ -30,16 +28,20 @@ initial = {
     ]
 }
 state = json.loads(file.read_text()) if file.exists() else initial
-if ("version" not in state["layout"] and state["layout"]["rows"] in (
-        [initial["layout"]["rows"][0], [["news", 6], ["cameras", 6]]],
-        [initial["layout"]["rows"][0], [["timer", 4], ["cameras", 4]]])):
+state.pop("topic", None)
+state.get("versions", {}).pop("topic", None)
+for row in state["layout"]["rows"]:
+    for cell in row:
+        if cell[0] == "news":
+            cell[0] = "climate"
+if ("version" not in state["layout"] and state["layout"]["rows"] ==
+        [initial["layout"]["rows"][0], [["timer", 4], ["cameras", 4]]]):
     state["layout"] = {**state["layout"], "rows": initial["layout"]["rows"]}
-feeds = {"U.S.": "world/us_and_canada", "World": "world", "Business": "business", "Technology": "technology", "Science": "science_and_environment"}
 cache = {}
 cache_lock = threading.Lock()
 
 
-def fetch(url, ttl, xml=False):
+def fetch(url, ttl):
     with cache_lock:
         entry = cache.get(url)
     if entry and time.monotonic() - entry[0] < ttl:
@@ -47,27 +49,12 @@ def fetch(url, ttl, xml=False):
     request = Request(url, headers={"User-Agent": "Homeboard/1.0 (personal home dashboard)"})
     with urlopen(request, timeout=9) as response:
         raw = response.read(2000000)
-    data = ElementTree.fromstring(raw) if xml else json.loads(raw)
+    data = json.loads(raw)
     with cache_lock:
         if len(cache) >= 80:
             cache.pop(next(iter(cache)))
         cache[url] = (time.monotonic(), data)
     return data
-
-
-def headlines(topic):
-    feed = fetch(f"https://feeds.bbci.co.uk/news/{feeds[topic]}/rss.xml", 600, xml=True)
-    stories = []
-    for item in feed.findall("channel/item")[:15]:
-        photo = item.find("{http://search.yahoo.com/mrss/}thumbnail")
-        src = photo.get("url", "") if photo is not None else ""
-        link = item.findtext("link", "")
-        if not link.startswith(("https://www.bbc.co.uk/", "https://www.bbc.com/")):
-            continue
-        stories.append({"title": item.findtext("title"), "summary": item.findtext("description", ""),
-                        "published": parsedate_to_datetime(item.findtext("pubDate")).timestamp(),
-                        "link": link, "image": src if src.startswith("https://ichef.bbci.co.uk/") else ""})
-    return stories
 
 
 def valid_place(place):
@@ -76,11 +63,9 @@ def valid_place(place):
 
 
 def valid_changes(changes):
-    if not isinstance(changes, dict) or not changes or changes.keys() - {"notes", "layout", "place", "topic"}:
+    if not isinstance(changes, dict) or not changes or changes.keys() - {"notes", "layout", "place"}:
         return False
     if "place" in changes and not valid_place(changes["place"]):
-        return False
-    if "topic" in changes and changes["topic"] not in feeds:
         return False
     if "notes" in changes:
         notes = changes["notes"]
@@ -111,7 +96,7 @@ def valid_changes(changes):
             if not 1 <= len(row) <= 3 or not (spare_third or abs(total - 12) <= .01):
                 return False
             for key, width in row:
-                if key in seen or key not in ("weather", "news", "cameras", "notes", "radar", "calendar", "timer", "upcoming", "lights") or not 3 <= width <= 12:
+                if key in seen or key not in ("weather", "climate", "cameras", "notes", "radar", "calendar", "timer", "upcoming", "lights") or not 3 <= width <= 12:
                     return False
                 seen.add(key)
     return True
@@ -246,7 +231,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://ichef.bbci.co.uk https://i.scdn.co https://mosaic.scdn.co https://*.spotifycdn.com https://api.somafm.com https://somafm.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://tilecache.rainviewer.com https://i.scdn.co https://mosaic.scdn.co https://*.spotifycdn.com https://api.somafm.com https://somafm.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.send_header("Cache-Control", "private, max-age=86400" if self.path.endswith(".png") and not self.path.startswith("/api/") else "no-store")
         super().end_headers()
 
@@ -342,15 +327,10 @@ class Handler(SimpleHTTPRequestHandler):
                     "minutely_15": "rain,showers", "forecast_minutely_15": 7,
                     "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": 7})
                 return self.reply(fetch("https://api.open-meteo.com/v1/forecast?" + query, 600))
-            if url.path == "/api/news":
-                topic = args.get("topic", [state["topic"]])[0]
-                if topic not in feeds:
-                    return self.send_error(400)
-                return self.reply(headlines(topic))
             if url.path == "/api/radar":
                 body = fetch("https://api.rainviewer.com/public/weather-maps.json", 300)
                 return self.reply(body["radar"]["past"][-13:])
-        except (OSError, ValueError, KeyError, ElementTree.ParseError) as reason:
+        except (OSError, ValueError, KeyError) as reason:
             print("Feed error", url.path, str(reason))
             return self.reply({"error": "This feed is unavailable. Try again shortly."}, 503)
         self.send_error(404)

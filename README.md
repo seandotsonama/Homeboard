@@ -52,13 +52,15 @@ Check the rain chart, read the pizza note, switch on a light and see what’s on
 
 ![Homeboard with an hourly forecast, color-coded sticky notes, five light switches and a monthly calendar](docs/screenshots/home.png)
 
-*We captured the Homeboard screens in a browser with sample data. Even the great pineapple-on-pizza debate is staged. 🍍*
+*These screenshots use sample data and show the earlier navigation. The bottom dock now replaces the Menu button.*
 
 <a name="widgets"></a>
 
 ## 🧩 Nine widgets, six spots on Home
 
-Tap **Menu** to open a full screen and **Home** to come back. Leave Lights off the board if you like. You can still reach the switches through **Menu → Lights**.
+Tap a shortcut in the bottom dock to switch screens. **Home** brings back your saved layout. **All Widgets** shows nine previews. Tap a preview to open it, or tap **All Widgets** again to go back.
+
+The grid includes Music. **Lights** has its own dock shortcut with a count of the lights that are on. You can also put Lights on Home. If you had News on Home, **Thermostat & Fan** takes its place at the same size.
 
 | Widget | What you can do |
 | --- | --- |
@@ -67,7 +69,7 @@ Tap **Menu** to open a full screen and **Home** to come back. Leave Lights off t
 | 📌 **Notes** | On the computer, tap **+** to write a note. Tap someone’s initials to assign it, choose **Pin to top** if needed, then tap **Save note**. Notes sent by text start with the sender’s initials. Tap any note on the frame to read it in full. |
 | 💡 **Lights** | See how many lights are on and tap a switch to change it. Homeboard checks the result with the Kasa device. An unreachable switch shows **Offline**. |
 | ⏲️ **Timer** | Choose a preset from 1 to 30 minutes or tap **+** for a custom countdown or alarm. Run two at once. **Test sound** previews the alert. |
-| 📰 **Top stories** | Pick a BBC News topic. Tap a headline for a summary, then choose **Next story** or **Read on BBC**. |
+| 🌡️ **Thermostat & Fan** | **Climate** opens a placeholder. Temperature and fan controls are coming soon. |
 | 📷 **Blink cameras** | Check the time on a snapshot and tap it for a live view. Closing the viewer stops the stream. Each screen needs its own pairing. |
 | 🔜 **Up Next** | See the next four calendar events. The first one counts down during the last hour. Tap an event for that day’s agenda or the heading for the full calendar. |
 | 📆 **Calendar** | Tap a date to read the agenda. Open the full calendar to add an event and choose who it’s for. **Today** jumps back to the current month. |
@@ -82,7 +84,7 @@ One timer for the crust, one for the garlic bread. HAL announces the countdown l
 
 ### 🎶 Pick the soundtrack
 
-**Menu → Music** opens a full-screen player and leaves all six widget spots free. Choose a Sonos room, browse the queue or tune in to SomaFM radio. Connect Spotify to search for tracks and pin playlists. Tap the search field for the on-screen keyboard.
+Tap **Music** in the dock to open the full-screen player. All six Home widget spots stay free. Choose a Sonos room, browse the queue or tune in to SomaFM radio. Connect Spotify to search for tracks and pin playlists. Tap the search field for the on-screen keyboard.
 
 ![Homeboard’s Music screen showing a sample Sonos room, transport controls and a five-track queue](docs/screenshots/music.png)
 
@@ -98,13 +100,11 @@ One timer for the crust, one for the garlic bread. HAL announces the countdown l
 2. Drag cards to swap them, or tap two in sequence. On a wide screen, drag the dividers to resize them. **Undo** and **Redo** let you experiment.
 3. Tap **Save layout**. Other visible boards pick up the change automatically. **Cancel** discards the draft.
 
-| 🔎 Tap the sky for the week ahead | 🧩 Choose from all nine widgets |
-| :---: | :---: |
-| <img src="docs/screenshots/forecast.png" width="458" alt="Seven-day forecast with feels-like temperature, humidity and wind"> | <img src="docs/screenshots/widgets.png" width="324" alt="Widget picker with Weather, Notes, Lights and Calendar selected"> |
+<img src="docs/screenshots/forecast.png" width="458" alt="Seven-day forecast with feels-like temperature, humidity and wind">
 
 ### 👥 Give each person a color
 
-Open **Menu → Settings → User management** on the computer. Choose **Add user**, enter a display name and mobile number, pick a color and tap **Save changes**. New entries use that color. Existing notes and events keep their original labels.
+Open **Settings → User management** on the computer. Choose **Add user**, enter a display name and mobile number, pick a color and tap **Save changes**. New entries use that color. Existing notes and events keep their original labels.
 
 With Twilio connected, only saved numbers can send items to the board. Here are two texts to try.
 
@@ -126,12 +126,12 @@ Start with the dashboard on the host computer. Each connection is optional.
 
 ### 🖼️ Which settings follow the screen?
 
-- **Shared across screens** includes the Home layout, weather location, news topic and user management. Open **Menu → Settings** on the computer to change them.
+- **Shared across screens** includes the Home layout, weather location and user management. Tap the **Settings** gear at the top right of the computer dashboard to change them.
 - **This screen** includes dark mode and full screen. On the Skylight in Fully Kiosk, you also get **Volume**, **Browser settings** and **Android settings**. These three controls use the Mac’s [Android connection](#wireless). The slider changes the frame speaker and leaves Sonos volume alone.
 
 🌙 **Overnight sleep** uses one schedule. In the original Skylight Calendar, tap **Sleep**, switch **Sleep Mode** off and tap **Save**. Reopen **Sleep** to check that the switch stayed off. Otherwise Skylight can turn off the backlight while Homeboard is still running.
 
-On the frame, open **Homeboard → Menu → Settings → Sleep Mode**. The shortcut uses the Mac’s [Android connection](#wireless) to open [Fully Kiosk’s schedule](https://www.fully-kiosk.com/docs/en/configuration/power). Set **Wake up time** and **Sleep time** in 24-hour format, choose **Every day**, then tap **Save & Close**. Swipe back to Homeboard to apply the schedule.
+On the frame, open **Homeboard → Settings → Sleep Mode**. The shortcut uses the Mac’s [Android connection](#wireless) to open [Fully Kiosk’s schedule](https://www.fully-kiosk.com/docs/en/configuration/power). Set **Wake up time** and **Sleep time** in 24-hour format, choose **Every day**, then tap **Save & Close**. Swipe back to Homeboard to apply the schedule.
 
 If Homeboard already shows **Screen off** and **Screen on**, set those times and turn on **Sleep Mode** there. Both controls use the same Fully PLUS schedule.
 
@@ -340,7 +340,7 @@ adb shell am start -W -a android.intent.action.MAIN \
 
 In Fully, swipe in from the left edge. Open **Settings → [Web Content Settings](https://www.fully-kiosk.com/docs/en/configuration/web-content) → Start URL**. Enter `http://<HOST_IP>:8787/display` using the Docker Mac’s Tailscale address, then choose **Load Start URL**.
 
-✅ **Touch test** — Open **Menu → Weather**, then tap **Home**. Once the board loads over Wi-Fi, you can unplug USB. Leave wall power connected.
+✅ **Touch test** — Open **Weather** from the dock, then tap **Home**. Once the board loads over Wi-Fi, you can unplug USB. Leave wall power connected.
 
 <a name="restart"></a>
 
@@ -369,7 +369,7 @@ If another app’s copy is running, finish any active ADB work first. Run `adb k
 1. Put the Docker Mac and frame on the same trusted network. On the frame, open **System → Developer options → Wireless debugging** and select **Pair device with pairing code**.
 2. On the Docker Mac, follow [Android’s wireless pairing instructions](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi). Run `adb pair FRAME_ADDRESS:PAIRING_PORT` with the frame’s reachable address and the port in the pairing dialog. Type the temporary code at the prompt.
 3. Return to **Wireless debugging**. Use the connection port shown there for `adb connect FRAME_ADDRESS:CONNECTION_PORT`. The pairing port is only for step 2.
-4. Unplug USB and run `adb devices -l`. Check that exactly one `rk3562_15_inch` shows as `device`. With Homeboard in front, open **Menu → Settings** and check that **Volume** shows a value.
+4. Unplug USB and run `adb devices -l`. Check that exactly one `rk3562_15_inch` shows as `device`. With Homeboard in front, open **Settings** and check that **Volume** shows a value.
 
 > [!TIP]
 > In our setup, Android changed its wireless port after a restart. We used [KeepADB](https://github.com/m00sfett/KeepADB) on trusted Wi-Fi with encrypted debugging enabled. A separate service on the signed-in Mac receives the new port over Tailscale and forwards a stable local address to the frame. We tested a restart and touchscreen navigation with USB disconnected.
@@ -395,6 +395,6 @@ Follow a sticky note from the computer to the kitchen wall. 📌
 2. **Save it.** The [Python server](server.py) checks whether another screen changed the notes first. If the edit is current, it saves the new revision in `/data/home.json` inside Docker’s data volume.
 3. **See it.** A visible board checks for changes every five seconds while it’s idle. The frame picks up the note without a reload.
 
-The server caches Open-Meteo forecasts, BBC headlines and RainViewer radar frames. The browser layers the radar over OpenStreetMap tiles. [Calendar and texts](household_calendar.py), [cameras](blink_cameras.py), [music](sonos.py) and [lights](lights.py) each have their own Python module.
+The server caches Open-Meteo forecasts and RainViewer radar frames. The browser layers the radar over OpenStreetMap tiles. [Calendar and texts](household_calendar.py), [cameras](blink_cameras.py), [music](sonos.py) and [lights](lights.py) each have their own Python module.
 
 [↑ Back to quick links](#homeboard)
