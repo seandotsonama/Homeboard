@@ -68,7 +68,7 @@ We built the cards with [HTML](public/index.html), [CSS](public/style.css) and [
 
 Swipe through the next 24 hours or tap the sky for the [seven-day forecast](docs/screenshots/forecast.png). Each percentage gives the chance of precipitation that hour. The bars show how heavy the rain could get in the next 60 minutes. In this example, the heaviest rain is 30 to 45 minutes away.
 
-The [server](server.py) uses **Open-Meteo** for city search, forecasts and 15-minute rain estimates. Choose **Settings → Weather location** on the computer. [CSS](public/style.css) layers the [coast](public/coast.png) and [clouds](public/clouds.jpg) behind SVG weather icons. We used [ImageGen](https://github.com/seandotsonama/SkylightFrame/commit/c2d64a3d675c150f5a9631575d368cba7a0de52b) to make the cloud layer.
+The [server](server.py) uses **Open-Meteo** for city search, forecasts and 15-minute rain estimates. Choose **Settings → Weather location** on the computer. [CSS](public/style.css) layers the [coast](public/coast.png) and [clouds](public/clouds.jpg) behind SVG weather icons. We used [ImageGen](https://github.com/seandotsonama/Homeboard/commit/c2d64a3d675c150f5a9631575d368cba7a0de52b) to make the cloud layer.
 
 <a name="radar"></a>
 
@@ -110,7 +110,7 @@ At startup, the server reads `/data/lights.json` from the private Docker volume.
 
 Run two timers or alarms at once. Tap a preset for **1, 5, 10, 15 or 30 minutes**. Use **+** for a custom countdown, an alarm or **Test sound**. Alerts play on the screen where you started the timer, so keep that tab open.
 
-[JavaScript](public/app.js) stores both timers in the tab’s `sessionStorage` and draws the dials with SVG. We used [Piper](https://github.com/seandotsonama/SkylightFrame/commit/ceec00fc6f73132e7b7514f3643043802c80ecc1) to generate HAL’s [countdown clips](public/timer-voice.mp3). The browser’s **Web Audio API** plays the duration at the start and the [alert](public/marimba.mp3) at zero. HAL says “Time’s up” once and Marimba repeats for up to three minutes.
+[JavaScript](public/app.js) stores both timers in the tab’s `sessionStorage` and draws the dials with SVG. We used [Piper](https://github.com/seandotsonama/Homeboard/commit/ceec00fc6f73132e7b7514f3643043802c80ecc1) to generate HAL’s [countdown clips](public/timer-voice.mp3). The browser’s **Web Audio API** plays the duration at the start and the [alert](public/marimba.mp3) at zero. HAL says “Time’s up” once and Marimba repeats for up to three minutes.
 
 [↑ Widget guide](#widgets)
 
