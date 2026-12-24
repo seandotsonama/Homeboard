@@ -1617,7 +1617,12 @@ function tickTimer(){
   nextTimer=pending[0];
   if(nextTimer?.end+ringLimit<=now&&pending[1]?.end<=now)nextTimer=pending[1];
   $("#countdown").hidden=!nextTimer;
-  if(nextTimer)$("#countdown span").textContent=nextTimer.duration?timerText(Math.max(0,nextTimer.end-now)):shortTime(new Date(nextTimer.end));
+  if(nextTimer){
+    const label=$("#countdown span"),end=new Date(nextTimer.end);
+    let text=nextTimer.duration?timerText(Math.max(0,nextTimer.end-now)):shortTime(end);
+    if(nextTimer.duration&&nextTimer.end>now&&$("#frame-volume input[id]"))text="Ends "+end.toLocaleTimeString("en-US");
+    if(label.textContent!==text)label.textContent=text;
+  }
   for(const [timer,{sources}] of announcements){
     if(timers.includes(timer)&&nextTimer.end>now)continue;
     for(const source of sources)source.stop();
@@ -1912,8 +1917,9 @@ function renderSettings(){
     <h2>This screen</h2>
     <section>
       <button data-act="theme">${icon("moon")}Dark mode<span class="switch"></span></button>
-      ${onFrame?`<label id="frame-volume">${icon("speaker")}Volume
-        <input type="range" class="track" aria-label="Volume" min="0" value="0" disabled><output>…</output></label>`:""}
+      ${onFrame?`<div id="frame-volume">${icon("speaker")}Volume
+        <input type="range" class="track" aria-label="Volume" min="0" value="0" disabled><output>…</output>
+        <button type="button" class="secondary" hidden>Retry</button></div>`:""}
       <button data-act="fullscreen">${icon("full")}Full screen<span class="switch"></span></button>
       ${onFrame?`
         <button data-act="browserSettings" aria-describedby="frame-back">${icon("settings")}<span>Browser settings</span>${icon("next")}</button>
@@ -1941,31 +1947,46 @@ function renderSettings(){
   sleepSettings();
 }
 function frameVolume(){
-  const row=$("#frame-volume"),slider=$("input",row),output=$("output",row);
+  const row=$("#frame-volume"),slider=$("input",row),output=$("output",row),retry=$("button",row);
   function showLevel(){
     const percent=Math.round(slider.valueAsNumber*100/Number(slider.max))+"%";
     slider.style.setProperty("--pct",percent);
     slider.setAttribute("aria-valuetext",percent);
     output.textContent=percent;
   }
-  async function update(level){
+  async function update(level,canRetry=true){
     slider.disabled=true;
+    slider.hidden=false;
+    retry.hidden=true;
+    if(level===undefined)output.textContent="…";
     slider.id="frame-volume-"+crypto.getRandomValues(new Uint32Array(3)).join("-");
+    if(nextTimer?.duration)tickTimer();
     try{
-      const actual=await request("frame-volume",{method:"POST",headers:{"Content-Type":"application/json"},
+      const actual=await request("frame-volume",{method:"POST",signal:AbortSignal.timeout(12000),headers:{"Content-Type":"application/json"},
         body:JSON.stringify({id:slider.id,level})});
       slider.max=actual.max;
       slider.value=actual.level;
       showLevel();
       slider.disabled=false;
     }catch{
+      if(!row.isConnected)return;
       slider.hidden=true;
-      output.textContent="Unavailable";
-      if(row.isConnected&&level!==undefined)notify("Couldn’t confirm the volume. Reopen Settings to check it.");
-    }finally{slider.removeAttribute("id")}
+      if(level!==undefined)notify("Couldn’t confirm the volume change. Checking the current level.");
+      if(canRetry){
+        output.textContent="Checking…";
+        setTimeout(()=>{if(row.isConnected)update(undefined,false)},1000);
+      }else{
+        output.textContent="Unavailable";
+        retry.hidden=false;
+      }
+    }finally{
+      slider.removeAttribute("id");
+      if(row.isConnected&&nextTimer?.duration)tickTimer();
+    }
   }
   slider.oninput=showLevel;
   slider.onchange=()=>update(slider.valueAsNumber);
+  retry.onclick=()=>update();
   update();
 }
 function renderBoard(){
