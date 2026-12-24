@@ -1080,8 +1080,6 @@ function renderCalendar(){
   const data=calendarData?.month===month?calendarData:null;
   const events=data?.events||[], reviews=data?.reviews||[];
   const full=board.dataset.view==="calendar";
-  const members=calendarData?.members||homeMembers;
-  const legend=full&&members.length?`<div class="calendar-members" role="list" aria-label="Calendar members">${memberLabels(members)}</div>`:"";
   const weekdays=full?["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]:[..."SMTWTFS"];
   const length=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
   const rows=Array.from({length},()=>[]);
@@ -1131,7 +1129,7 @@ function renderCalendar(){
   const foot=status||review||notice?`<div class="calendar-info" role="status">${review}${status?`<span>${safe(status)}</span>`:notice}</div>`:
     next?`<button class="cal-next" data-day="${next.day}"><strong>${next.day===today?"Today":fmt(new Date(next.day+"T12:00"),{month:"short",day:"numeric"})}</strong>${memberTag(next.member,true)}<span>${safe(next.title)}</span><time>${eventTime(next)}</time></button>`:"";
   updateWidget("calendar",`<div class="widget-head"><h2 class="widget-title">${icon("calendar")}${fmt(first,{month:"long",year:"numeric"})}</h2>
-    <div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}${setup}${add}</div>${legend}</div>
+    <div class="pair">${btn("prev","prev","Previous month")}<button class="today-action" data-act="today">Today</button>${btn("next","next","Next month")}${setup}${add}</div></div>
     <div class="month${full?" with-entries":""}">${days}</div>${foot}`);
 }
 async function loadCalendar(){
@@ -1994,8 +1992,6 @@ function renderBoard(){
     else button.removeAttribute("aria-current");
   }
   $("[data-page=all]",dock).setAttribute("aria-pressed",all);
-  $("#normal .calendar-members").hidden=!!view&&!all;
-  $('#normal [data-act="edit"]').hidden=!!view;
   const title=view==="climate"?widgets.climate[0]:view?pages[view][0]:"Home";
   document.title=view?title+" · Homeboard":"Homeboard";
   board.setAttribute("aria-label",view?title:"Home dashboard");
