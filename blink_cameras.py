@@ -212,7 +212,7 @@ async def status(h, local):
         return h.reply({"phase": "reconnect"})
     if not client:
         return h.reply({"phase": "offline"})
-    return h.reply({"phase": "ready", "checked": updated,
+    return h.reply({"phase": "ready", "checked": updated, "displayIP": h.display_ip if local else None,
                     "cameras": [metadata(k, c) for k, c in cameras().items()]})
 
 

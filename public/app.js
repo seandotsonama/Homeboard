@@ -644,11 +644,11 @@ function blinkSetup(){
       if(pairing){await blinkRequest(route,values);await loadBlink();panel.close();notify("Screen paired");return}
       const result=await blinkAction(route,values);
       if(!form.isConnected)return;
-      if(result.phase==="verify"){blinkSetup();return}
+      if(result.phase==="verify"||!result.displayIP){blinkSetup();return}
       modal("Blink connected",`<p class="cam-info">Homeboard found ${result.cameras.length} camera${result.cameras.length===1?"":"s"}. You can view them here or pair this browser with your usual dashboard.</p>
         <div class="form-actions cam-buttons"><button class="secondary" data-act="close">Stay on this Mac</button><button id="open-paired" class="primary">Open dashboard</button></div>`);
       $("#open-paired").onclick=async()=>{
-        try{const {code}=await blinkRequest("code");location.replace("http://100.84.124.11:8787/#blink="+code)}catch(error){cameraError(error)}
+        try{const {code}=await blinkRequest("code");location.replace(`http://${result.displayIP}:8787/#blink=${code}`)}catch(error){cameraError(error)}
       };
     }catch(error){cameraError(error)}
     finally{button.disabled=false;button.textContent=label}
