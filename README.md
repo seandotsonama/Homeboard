@@ -11,7 +11,7 @@
   <a href="#wireless"><img src="https://img.shields.io/badge/Tailscale-private_network-4b5563?logo=tailscale&amp;logoColor=white" alt="Private Tailscale network"></a>
 </p>
 
-https://github.com/user-attachments/assets/353efce0-c940-4945-83c5-25f178025841
+https://github.com/user-attachments/assets/4d7a6180-0deb-4272-b8d4-f22328766811
 
 <p align="center">
   <a href="#tour">📸&nbsp;Before&nbsp;&amp;&nbsp;after</a> ·
