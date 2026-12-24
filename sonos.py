@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
@@ -18,6 +18,7 @@ from xml.sax.saxutils import escape
 hosts = [h.strip() for h in os.getenv("SONOS_HOSTS", "").split(",") if h.strip()]
 rooms = {}
 commands = threading.Lock()
+autoplay = {}
 account_lock = threading.Lock()
 account_file = Path("/data/music.json")
 accounts = json.loads(account_file.read_text()) if account_file.exists() else {}
@@ -26,7 +27,8 @@ artwork = {}
 spotify_token = {}
 spotify_pending = {}
 sonos_login = "https://api.sonos.com/login/v3/oauth"
-services = {"AVTransport": "MediaRenderer/", "RenderingControl": "MediaRenderer/", "ContentDirectory": "MediaServer/"}
+services = {"AVTransport": "MediaRenderer/", "RenderingControl": "MediaRenderer/", "Queue": "MediaRenderer/",
+            "ContentDirectory": "MediaServer/"}
 failures = (OSError, ValueError, ET.ParseError, KeyError, IndexError)
 
 
@@ -47,7 +49,7 @@ def discover():
 
 def soap(host, service, action, **args):
     url = f"http://{host}:1400/{services.get(service, '')}{service}/Control"
-    urn = "urn:schemas-upnp-org:service:" + service + ":1"
+    urn = "urn:schemas-sonos-com:service:Queue:1" if service == "Queue" else "urn:schemas-upnp-org:service:" + service + ":1"
     fields = "".join(f"<{key}>{escape(str(value))}</{key}>" for key, value in args.items())
     body = ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
             's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
@@ -122,7 +124,8 @@ def read_room(room):
             if uri == "x-rincon-queue:" + room["id"] + "#0":
                 info["queueTrack"] = int(position["Track"] or 0)
                 info["queueSize"] = media.get("NrTracks")
-            if "spotify:" in position["TrackURI"]:
+                info["autoplay"] = room["id"] in autoplay
+            if "spotify:" in unquote(position["TrackURI"]):
                 info["source"] = "Spotify"
             info["duration"] = seconds(position["TrackDuration"])
             info["elapsed"] = seconds(position["RelTime"])
@@ -147,8 +150,11 @@ def browse(room, folder, start=0, count=200):
 def spotify_item(uri):
     kind, key = uri.split(":")[1:]
     prefix, code, media = {"track": ("", "00032020", "item.audioItem.musicTrack"),
+                           "artist": ("x-rincon-cpcontainer:100e206c", "100c206c", "container.playlistContainer"),
                            "album": ("x-rincon-cpcontainer:1004206c", "00040000", "container.album.musicAlbum"),
                            "playlist": ("x-rincon-cpcontainer:1006206c", "1006206c", "container.playlistContainer")}[kind]
+    if kind == "artist":
+        kind = "artistTopTracks"
     encoded = f"spotify%3a{kind}%3a{key}"
     metadata = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
                 'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
@@ -158,11 +164,11 @@ def spotify_item(uri):
     return prefix + encoded, metadata
 
 
-def start(room, key):
+def start(room, key, radio=False):
     if key.startswith("queue|"):
         _, player, version, index = key.split("|")
         number = int(index)
-        if player != room["id"] or not 1 <= number <= 200:
+        if player != room["id"] or not 1 <= number <= 65535:
             raise ValueError()
         latest = browse(room, "Q:0", number - 1, 1)
         if latest["UpdateID"] != version or latest["NumberReturned"] != "1":
@@ -171,9 +177,13 @@ def start(room, key):
         if transport(room, "GetMediaInfo")["CurrentURI"] != queue:
             transport(room, "SetAVTransportURI", CurrentURI=queue, CurrentURIMetaData="")
         transport(room, "Seek", Unit="TRACK_NR", Target=number)
-        return transport(room, "Play", Speed=1)
-    if re.fullmatch(r"spotify:(track|playlist|album):[a-zA-Z0-9]{22}", key):
+        transport(room, "Play", Speed=1)
+        return
+    continuous = False
+    if re.fullmatch(r"spotify:(track|artist|playlist|album):[a-zA-Z0-9]{22}", key):
         uri, metadata = spotify_item(key)
+        continuous = "spotify" in accounts and (key.startswith(("spotify:track:", "spotify:artist:")) or
+                                                (radio and key.startswith("spotify:playlist:")))
     elif key.startswith("radio:"):
         station = next((s for s in stations() if s["id"] == key), None)
         if not station:
@@ -190,7 +200,8 @@ def start(room, key):
                     f'<upnp:albumArtURI>{escape(station["art"])}</upnp:albumArtURI>'
                     '<upnp:class>object.item.audioItem.audioBroadcast</upnp:class></item></DIDL-Lite>')
         transport(room, "SetAVTransportURI", CurrentURI=stream[1], CurrentURIMetaData=metadata)
-        return transport(room, "Play", Speed=1)
+        transport(room, "Play", Speed=1)
+        return
     else:
         folder, _, item_id = key.partition("|")
         if folder not in ("FV:2", "SQ:", "A:TRACKS"):
@@ -203,17 +214,30 @@ def start(room, key):
         metadata = item.findtext("{*}resMD") or ""
         if uri.startswith(("x-sonosapi-stream:", "x-sonosapi-radio:", "x-rincon-mp3radio:", "http:", "https:", "x-sonosapi-hls:")):
             transport(room, "SetAVTransportURI", CurrentURI=uri, CurrentURIMetaData=metadata)
-            return transport(room, "Play", Speed=1)
+            transport(room, "Play", Speed=1)
+            return
     try:
         added = transport(room, "AddURIToQueue", EnqueuedURI=uri, EnqueuedURIMetaData=metadata,
-                          DesiredFirstTrackNumberEnqueued=0, EnqueueAsNext=1)
+                          DesiredFirstTrackNumberEnqueued=0, EnqueueAsNext=0 if continuous else 1)
     except HTTPError:
+        if continuous and key.startswith("spotify:artist:"):
+            artist = spotify_get("artists/" + key.split(":")[2])
+            songs = spotify_get("search", q=f'artist:"{artist["name"]}"', type="track", limit=8)
+            for song in songs["tracks"]["items"]:
+                if song and any(a["uri"] == key for a in song["artists"]):
+                    return start(room, song["uri"])
         if key.startswith("spotify:"):
             raise RuntimeError("Sonos couldn’t add this item. Check that Spotify is linked in the Sonos app.")
         raise
     transport(room, "SetAVTransportURI", CurrentURI="x-rincon-queue:" + room["id"] + "#0", CurrentURIMetaData="")
     transport(room, "Seek", Unit="TRACK_NR", Target=added["FirstTrackNumberEnqueued"])
     transport(room, "Play", Speed=1)
+    if continuous:
+        try:
+            added["UpdateID"] = browse(room, "Q:0", int(added["NewQueueLength"]) - 1, 1)["UpdateID"]
+        except failures:
+            return
+        return added
 
 
 def command(body):
@@ -236,17 +260,27 @@ def command(body):
         if not other or not other["online"] or other == room:
             raise ValueError()
         if action == "join" and len(room["members"]) == len(other["members"]) == 1:
+            autoplay.pop(room["id"], None)
+            autoplay.pop(other["id"], None)
             return transport(other, "SetAVTransportURI", CurrentURI="x-rincon:" + room["id"], CurrentURIMetaData="")
         if action == "separate" and len(room["members"]) == 2 and value in room["members"]:
+            autoplay.pop(room["id"], None)
             return transport(other, "BecomeCoordinatorOfStandaloneGroup")
         raise RuntimeError("The Sonos group changed. Check the rooms and try again.")
     if action == "start" and isinstance(value, str):
-        return start(room, value)
+        added = start(room, value, body.get("radio") is True)
+        autoplay.pop(room["id"], None)
+        if added:
+            autoplay[room["id"]] = added
+            threading.Thread(target=continue_radio, args=(room, added), daemon=True).start()
+        return
     if action in ("play", "pause", "previous", "next") and "sonos" in accounts:
         return cloud_playback(room, action)
     if action == "play":
         return transport(room, "Play", Speed=1)
     if action in ("pause", "stop", "previous", "next"):
+        if action == "stop":
+            autoplay.pop(room["id"], None)
         return transport(room, action.title())
     if action == "seek" and type(value) is int and 0 <= value < 86400:
         return transport(room, "Seek", Unit="REL_TIME", Target=f"{value // 3600}:{value // 60 % 60:02}:{value % 60:02}")
@@ -472,29 +506,139 @@ def pin_playlist(body):
         return {"ok": True}
 
 
+def spotify_get(path, **params):
+    with account_lock:
+        if "spotify" not in accounts:
+            return {}
+        if spotify_token.get("until", 0) <= time.time():
+            spotify_token.update(token("spotify", accounts["spotify"], grant_type="client_credentials"))
+        auth = spotify_token["access_token"]
+    url = "https://api.spotify.com/v1/" + path + "?" + urlencode(dict(market="US", **params))
+    return read_json(Request(url, headers={"Authorization": "Bearer " + auth}))
+
+
+def spotify_radio(seed):
+    name = seed["name"] + " Radio"
+    data = spotify_get("search", q=name, type="playlist", limit=1, best_match="true")
+    for mix in data.get("best_match", {}).get("items", []):
+        if (not mix or (mix.get("owner") or {}).get("id") != "spotify"
+                or not re.fullmatch(r"spotify:playlist:[a-zA-Z0-9]{22}", mix.get("uri") or "")):
+            continue
+        images = mix.get("images") or []
+        art = images[0]["url"] if images else ""
+        source = re.search(r"/radio/(track|artist)/([a-zA-Z0-9]{22})/", art)
+        if source:
+            if seed["uri"] != f"spotify:{source[1]}:{source[2]}":
+                continue
+        elif not seed["uri"].startswith("spotify:artist:") or mix["name"].casefold() != name.casefold():
+            continue
+        return dict(id=mix["uri"], title=mix["name"], artist="Spotify Radio", art=art, radio=True)
+
+
+def continue_radio(room, added):
+    player = room["id"]
+    try:
+        first = int(added["FirstTrackNumberEnqueued"])
+        last = int(added["NewQueueLength"])
+        version = added["UpdateID"]
+        while autoplay.get(player) is added:
+            state = transport(room, "GetTransportInfo")["CurrentTransportState"]
+            if state in ("PAUSED_PLAYBACK", "TRANSITIONING"):
+                time.sleep(2)
+                continue
+            if state != "PLAYING":
+                return
+            media = transport(room, "GetMediaInfo")
+            if media["CurrentURI"] != "x-rincon-queue:" + player + "#0" or int(media["NrTracks"]) != last:
+                return
+            position = transport(room, "GetPositionInfo")
+            number = int(position["Track"])
+            if not first <= number <= last:
+                return
+            if number < last:
+                time.sleep(5)
+                continue
+            match = re.search(r"spotify:track:([a-zA-Z0-9]{22})", unquote(position["TrackURI"]))
+            if not match:
+                return
+            track = spotify_get("tracks/" + match[1])
+            station = spotify_radio(track)
+            if not station and " - " in track["name"]:
+                station = spotify_radio(dict(track, name=track["name"].split(" - ", 1)[0]))
+            if not station:
+                station = spotify_radio(track["artists"][0])
+            if not station:
+                return
+            uri, metadata = spotify_item(station["id"])
+            with commands:
+                if autoplay.get(player) is not added or topology(room["host"]) != room:
+                    return
+                if (transport(room, "GetMediaInfo")["CurrentURI"] != media["CurrentURI"]
+                        or browse(room, "Q:0", last - 1, 1)["UpdateID"] != version):
+                    return
+                if transport(room, "GetTransportInfo")["CurrentTransportState"] != "PLAYING":
+                    continue
+                current = transport(room, "GetPositionInfo")
+                if current["Track"] != position["Track"] or current["TrackURI"] != position["TrackURI"]:
+                    continue
+                result = soap(room["host"], "Queue", "AddURI", QueueID=0, UpdateID=version,
+                              EnqueuedURI=uri, EnqueuedURIMetaData=metadata, DesiredFirstTrackNumberEnqueued=0,
+                              EnqueueAsNext=0)
+                count = int(result["NumTracksAdded"])
+                if (count <= 0 or int(result["NewQueueLength"]) != last + count
+                        or int(result["FirstTrackNumberEnqueued"]) != last + 1):
+                    return
+                version = result["NewUpdateID"]
+                queued = browse(room, "Q:0", last, 1)
+                if queued["UpdateID"] != version:
+                    return
+                following = ET.fromstring(queued["Result"]).findtext(".//{*}res") or ""
+                if count > 1 and match[0] in unquote(following):
+                    removed = transport(room, "RemoveTrackRangeFromQueue", UpdateID=version,
+                                        StartingIndex=last + 1, NumberOfTracks=1)
+                    version = removed["NewUpdateID"]
+                    count -= 1
+                last += count
+    except failures:
+        pass
+    finally:
+        with commands:
+            if autoplay.get(player) is added:
+                autoplay.pop(player)
+
+
 def search(query):
-    link = re.fullmatch(r"(?:https://open\.spotify\.com/(?:intl-[a-z]+/)?|spotify:)(track|album|playlist)[/:]([a-zA-Z0-9]{22})(?:\?.*)?", query)
+    link = re.fullmatch(r"(?:https://open\.spotify\.com/(?:intl-[a-z]+/)?|spotify:)(track|artist|album|playlist)[/:]([a-zA-Z0-9]{22})(?:\?.*)?", query)
     if link:
         kind, key = link.groups()
         data = read_json("https://open.spotify.com/oembed?" + urlencode({"url": f"https://open.spotify.com/{kind}/{key}"}))
         return [dict(id=f"spotify:{kind}:{key}", title=data["title"], artist="Spotify · " + kind.title(),
                      art=data.get("thumbnail_url"))]
-    with account_lock:
-        if "spotify" not in accounts:
-            return []
-        if spotify_token.get("until", 0) <= time.time():
-            spotify_token.update(token("spotify", accounts["spotify"], grant_type="client_credentials"))
-        auth = spotify_token["access_token"]
-    url = "https://api.spotify.com/v1/search?" + urlencode(dict(q=query, type="track,album,playlist", market="US", limit=8))
-    results = read_json(Request(url, headers={"Authorization": "Bearer " + auth}))
+    results = spotify_get("search", q=query, type="track,artist,album,playlist", limit=8, best_match="true")
+    artists = [a for a in results.get("artists", {}).get("items", []) if a]
+    best = results.get("best_match", {}).get("items") or []
+    term = query.casefold()
+    match = next((a for a in artists if a["name"].casefold() in (term, term.removesuffix(" radio"))), None)
+    if not match and best and best[0] and best[0]["type"] == "artist":
+        match = best[0]
     items = []
-    for kind in ("tracks", "albums", "playlists"):
+    station = None
+    if match:
+        images = match.get("images") or []
+        items.append(dict(id=match["uri"], title=match["name"], artist="Artist", art=images[0]["url"] if images else ""))
+        try:
+            station = spotify_radio(match)
+            if station:
+                items.insert(0 if term.endswith(" radio") else 1, station)
+        except failures:
+            pass
+    for kind in ("tracks", "artists", "albums", "playlists"):
         for item in results.get(kind, {}).get("items", []):
-            if not item:
+            if not item or (station and item["uri"] == station["id"]) or (match and item["uri"] == match["uri"]):
                 continue
             images = item.get("album", item).get("images") or []
-            artist = ", ".join(a["name"] for a in item.get("artists", []))
-            items.append(dict(id=item["uri"], title=item["name"], artist=artist or "Spotify playlist",
+            artist = "Artist" if kind == "artists" else ", ".join(a["name"] for a in item.get("artists", []))
+            items.append(dict(id=item["uri"], title=item["name"], artist=artist or "Playlist",
                               art=images[0]["url"] if images else ""))
     return items
 
@@ -560,9 +704,11 @@ def dispatch(h, route, body=None):
             room = current_rooms().get(args["room"][0])
             if not room or not room["online"] or room["group"] != room["id"]:
                 raise RuntimeError("Select an available Sonos room to see its queue.")
-            reply = browse(room, "Q:0")
+            number = int(transport(room, "GetPositionInfo")["Track"] or 0)
+            offset = max(0, number - 1) // 200 * 200
+            reply = browse(room, "Q:0", offset)
             items = []
-            for index, item in enumerate(ET.fromstring(reply["Result"]), 1):
+            for index, item in enumerate(ET.fromstring(reply["Result"]), offset + 1):
                 items.append(dict(id=f"queue|{room['id']}|{reply['UpdateID']}|{index}", number=index,
                                   title=item.findtext("{*}title") or f"Track {index}",
                                   artist=item.findtext("{*}creator") or item.findtext("{*}album") or "Sonos",

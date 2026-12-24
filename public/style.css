@@ -1236,7 +1236,7 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   .album>.icon-tv{width:84%}
   .music-track h2{font-size:clamp(19px,4.5vw,29px)}
   .music-track p{font-size:15px}
-  .transport{grid-area:3/2/4/3;gap:clamp(3px,1.5vw,20px);margin:0}
+  .transport{grid-area:3/2/4/3;min-width:0;gap:clamp(3px,1.5vw,20px);margin:0}
   .transport button{width:42px;font-size:18px}
   .transport .play-main{width:50px;font-size:21px}
   .timeline,.levels{justify-self:center;width:100%;max-width:530px}
@@ -1279,6 +1279,7 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   .music-choices button{padding-inline:.6em;white-space:normal}
 }
 @media(max-width:380px){
+  .transport{gap:0}
   .music-account b{display:none}
   .music-account svg{display:block;font-size:15px}
   .music-search{gap:.5em;padding:0 .7em}
