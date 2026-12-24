@@ -1,6 +1,6 @@
 <p align="center">
   <a name="homeboard"></a>
-  <img src="docs/banner.svg" width="100%" alt="Homeboard, a shared dashboard for the Skylight Calendar. Pick up to six of nine widgets for Home.">
+  <img src="docs/banner.svg" width="100%" alt="Homeboard — A customizable replacement OS for the Skylight Calendar">
 </p>
 
 <p align="center">
@@ -22,17 +22,11 @@
   <a href="#how-it-works">⚙️&nbsp;How&nbsp;it&nbsp;works</a>
 </p>
 
-The pizza needs another ten minutes. The movie starts at 7:30. Is it going to rain on the backyard projector? 🍕 🌦️
-
-**Homeboard turns a Skylight Calendar into a touchscreen dashboard for the whole house.** We kept the original calendar app on the frame, put a browser in front of it and gave the kitchen wall a few more jobs.
+**Homeboard replaces the Skylight Calendar’s main screen with a customizable touchscreen dashboard.** It runs in Fully Kiosk Browser on the frame’s existing Android installation. The original Skylight app and its data stay on the device.
 
 <p align="center">
   <a href="#computer-demo"><img src="https://img.shields.io/badge/Try_it_with_Docker-087970?style=for-the-badge&amp;logo=docker&amp;logoColor=white" alt="Try it with Docker"></a>
 </p>
-
-| 👆 Arrange the board | 💬 Send a reminder | 💡 Set the scene |
-| :---: | :---: | :---: |
-| Pick your widgets and drag the dividers to resize them. | Text a sticky note or an event from an approved number. | Switch on the patio lights and play a playlist on Sonos. |
 
 <a name="tour"></a>
 
@@ -46,11 +40,11 @@ The calendar and meal planner each have their own screen. These examples come fr
 | :---: | :---: |
 | <img src="docs/screenshots/skylight-day.png" width="420" alt="Skylight’s month grid beside a color-coded agenda for the day"> | <img src="docs/screenshots/skylight-meals.png" width="420" alt="Skylight’s meal plan with the breakfast picker open"> |
 
-### ✨ Homeboard on the wall
+### Homeboard dashboard
 
 ![Homeboard on the wall with Weather, Notes, Lights and Calendar above the bottom dock](docs/screenshots/home.png)
 
-Dinner starts at six. A shower is on the way, Jordan is picking pizza toppings and the string lights are already on. The colored initials beside the clock match the ones on notes and events.
+The colored initials beside the clock identify household members on notes and calendar events.
 
 *We captured Homeboard in Chrome with Playwright and sample household data. The camera previews and album covers use artwork from this repository.*
 
@@ -60,7 +54,7 @@ Dinner starts at six. A shower is on the way, Jordan is picking pizza toppings a
 
 [Weather](#weather) · [Radar](#radar) · [Notes](#notes) · [Lights](#lights) · [Timer](#timer) · [Thermostat&nbsp;&amp;&nbsp;Fan](#climate) · [Blink&nbsp;cameras](#cameras) · [Up&nbsp;Next](#up-next) · [Calendar](#calendar) · [Music](#music)
 
-Choose up to six of the nine cards in the [widget picker](docs/screenshots/widgets.png). Tap a card’s corner button to expand it and **Home** to return to your layout. **Music** opens from the dock and leaves all six Home spots free.
+Use the [widget picker](docs/screenshots/widgets.png) to choose what appears on **Home**. Tap a card’s corner button to expand it and **Home** to return to your layout. **Music** opens full screen from the dock.
 
 The **All Widgets** grid includes Music. You can adjust the climate controls directly in the grid. Tap another card to open it or **All Widgets** again to go back. **Lights** has its own shortcut in the dock.
 
@@ -90,11 +84,11 @@ The [server](server.py) caches a list of up to 13 recent **RainViewer** images f
 
 ### 📌 Notes
 
-<img src="docs/screenshots/notes.png" width="620" alt="A pinned pizza note for Jordan above library and movie reminders for Alex and Riley">
+<img src="docs/screenshots/notes.png" width="620" alt="A pinned swim meet notice and two assigned reminders for library books and a recital">
 
 On the computer, tap **+**, write a note and select someone’s initials to assign it. Choose **Pin to top** to keep it visible, then tap **Save note**. On the wall display, tap a note to read it in full.
 
-The browser sends edits to `/api/state`. The [Python server](server.py) saves them in `/data/home.json` and shares them with other screens. With [Twilio](#household) connected, text `Note Bring popcorn` from a saved number. The [text handler](household_calendar.py) adds the sender’s initials.
+The browser sends edits to `/api/state`. The [Python server](server.py) saves them in `/data/home.json` and shares them with other screens. With [Twilio](#household) connected, start a text with `Note` to create a reminder. The [text handler](household_calendar.py) adds the sender’s initials.
 
 <a name="lights"></a>
 
@@ -114,7 +108,7 @@ At startup, the server reads `/data/lights.json` from the private Docker volume.
 
 <img src="docs/screenshots/timer.png" width="620" alt="Two countdowns with 8 minutes 42 seconds and 3 minutes 13 seconds left, each with pause and stop controls">
 
-One timer for the crust, one for the garlic bread. Start a countdown for **1, 5, 10, 15 or 30 minutes** with one tap. Use **+** for a custom countdown, an alarm or **Test sound**. Keep the tab open on the screen where you started the timers. That’s where they ring.
+Run two timers or alarms at once. Tap a preset for **1, 5, 10, 15 or 30 minutes**. Use **+** for a custom countdown, an alarm or **Test sound**. Alerts play on the screen where you started the timer, so keep that tab open.
 
 [JavaScript](public/app.js) stores both timers in the tab’s `sessionStorage` and draws the dials with SVG. We used [Piper](https://github.com/seandotsonama/SkylightFrame/commit/ceec00fc6f73132e7b7514f3643043802c80ecc1) to generate HAL’s [countdown clips](public/timer-voice.mp3). The browser’s **Web Audio API** plays the duration at the start and the [alert](public/marimba.mp3) at zero. HAL says “Time’s up” once and Marimba repeats for up to three minutes.
 
@@ -151,9 +145,9 @@ On the host Mac, open **Settings → Blink cameras** and sign in. Choose **Pair 
 
 ### 🔜 Up Next
 
-<img src="docs/screenshots/up-next.png" width="620" alt="Four upcoming events, starting with pizza night in 45 minutes and a movie at 7:30 PM">
+<img src="docs/screenshots/up-next.png" width="620" alt="Four upcoming events, with a 45-minute countdown to the swim meet">
 
-Tap an event for that day’s agenda or the heading for the full calendar. If the top event has a start time, a countdown appears in the final hour. Put [Timer and Up Next side by side](docs/screenshots/timers-and-up-next.png) to see how much time you have before dinner.
+Tap an event for that day’s agenda or the heading for the full calendar. If the top event has a start time, a countdown appears in the final hour. You can display [Timer and Up Next side by side](docs/screenshots/timers-and-up-next.png).
 
 Up Next shares the [Calendar](#calendar) widget’s **Google Calendar** connection. The [Python calendar module](household_calendar.py) selects up to four events that haven’t ended. The [browser](public/app.js) reads `/api/calendar/upcoming`, calculates the countdown and refreshes the list when an event ends.
 
@@ -182,7 +176,7 @@ Pick a **Sonos** room, adjust its volume and tap a song in **Queue**. With two r
 
 <a name="settings"></a>
 
-## 🎛️ Make it yours
+## 🎛️ Settings
 
 ### 🧱 Arrange the home screen
 
@@ -202,8 +196,8 @@ To send notes and events by text, connect **Twilio** under **Settings → Househ
 
 | Text message | What appears |
 | --- | --- |
-| `Note Bring popcorn` | 📌 A sticky note with the sender’s initials. |
-| `Movie night Friday at 7:30 pm` | 📆 A calendar event. Homeboard holds unclear dates for review. |
+| `Note Return library books` | A note with the sender’s initials. |
+| `Swim meet Friday at 6 pm` | A calendar event. Homeboard holds unclear dates for review. |
 
 ### 🖼️ Which settings follow the screen?
 
@@ -470,11 +464,7 @@ If the calendar stays in front, repeat the Fully launch command in [the app setu
 
 ## ⚙️ How it works
 
-Follow a sticky note from the computer to the kitchen wall. 📌
-
-1. **Write it.** The browser draws the dashboard with [HTML](public/index.html), [CSS](public/style.css) and [plain JavaScript](public/app.js). **Save note** sends the updated notes to `/api/state`.
-2. **Save it.** The [Python server](server.py) checks whether another screen changed the notes first. If the edit is current, it saves the new revision in `/data/home.json` inside Docker’s data volume.
-3. **See it.** A visible board checks for changes every five seconds while it’s idle. The frame picks up the note without a reload.
+When you tap **Save note**, the browser sends the updated notes to `/api/state`. The [Python server](server.py) checks for conflicting edits from other screens before saving the new revision in `/data/home.json`. Visible, idle dashboards check for changes every five seconds and update automatically.
 
 The [Compose file](compose.yaml) mounts the `home-data` volume at `/data`. It holds the shared board and the settings for connected services. Each browser keeps its own theme in `localStorage` and its timers in `sessionStorage`.
 
