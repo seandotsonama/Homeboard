@@ -137,6 +137,8 @@ On the frame, open **Homeboard → Settings → Sleep Mode**. The shortcut uses 
 
 If Homeboard already shows **Screen off** and **Screen on**, set those times and turn on **Sleep Mode** there. Both controls use the same Fully PLUS schedule.
 
+If the frame wakes overnight, it can go back to sleep after a minute of inactivity. In Fully Kiosk 62 or later, open **Settings → Power Settings → Sleep Idle Timeout**, enter **60** seconds, tap **OK** and return to Homeboard. Each touch restarts the timer. Set it to **0** to disable the timeout.
+
 [↑ Back to quick links](#homeboard)
 
 <a name="computer-demo"></a>
