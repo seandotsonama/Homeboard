@@ -1,9 +1,11 @@
 import json
+import os
 import re
 import socket
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -225,6 +227,10 @@ def frame_control(control_id, level):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    display_ip = os.getenv("HOMEBOARD_DISPLAY_IP") or None
+    if display_ip and IPv4Address(display_ip) not in IPv4Network("100.64.0.0/10"):
+        raise ValueError("HOMEBOARD_DISPLAY_IP must be the Mac's Tailscale IPv4 address.")
+
     def __init__(self, *args):
         super().__init__(*args, directory="public")
 
@@ -251,7 +257,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def valid_host(self):
-        return self.headers.get("Host", "").split(":")[0] in {"127.0.0.1", "localhost", "100.84.124.11"}
+        host = self.headers.get("Host", "").split(":")[0]
+        return host in {"127.0.0.1", "localhost"} or (self.server.server_port == 8787 and host == self.display_ip)
 
     def local_admin(self):
         return self.server.server_port == 8788 and re.fullmatch(

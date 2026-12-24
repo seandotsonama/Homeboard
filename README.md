@@ -246,14 +246,14 @@ On the **Mac running Docker**, connect to [Tailscale](https://tailscale.com/down
 - 💻 **On the Mac**, open [`http://127.0.0.1:8787/`](http://127.0.0.1:8787/) for editing and account setup.
 - 🖼️ **On the frame**, use `http://<HOST_IP>:8787/display` for the wall display over Tailscale.
 
-On a new host, replace the existing `100.x.x.x` address in [the server’s allowed hosts](server.py) and [the Blink redirect](public/app.js) with the Mac’s Tailscale address.
-
-Start Homeboard from the project folder. Run the second command once on the Mac to forward the private display address to Homeboard.
+Run the first command from the project folder each time you start or rebuild Homeboard with Compose. It passes the Mac’s Tailscale address to the server and Blink pairing without saving it in the repository. Run the second command once to forward the display port.
 
 ```sh
-docker compose up -d --build
+HOMEBOARD_DISPLAY_IP="$(tailscale ip -4)" docker compose up -d --build
 tailscale serve --bg --tcp=8787 tcp://127.0.0.1:8789
 ```
+
+Without `HOMEBOARD_DISPLAY_IP`, Homeboard accepts only local addresses. The Mac setup screen and computer demo still work.
 
 Set Docker Desktop and Tailscale to open at login. Docker can start before the Mac gets its Tailscale address because both [port mappings](compose.yaml) use localhost. [Tailscale Serve resumes after a reboot](https://tailscale.com/docs/reference/tailscale-cli/serve#effects-of-rebooting-and-restarting). Check `tailscale serve status` for a tailnet-only forward to `127.0.0.1:8789`, then open the display address on the frame.
 
