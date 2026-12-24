@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/353efce0-c940-4945-83c5-25f178025841
 
 ### ⏪ The original Skylight
 
-The calendar and meal planner each have their own screen. These examples come from Skylight’s support guides. We cropped the profile photos out of the day view.
+The calendar and meal planner each have their own screen. These examples come from Skylight’s support guides. We found that the UI was clunky and you have to pay a anual subscription to use all the sync features.
 
 | 📅 [Day view](https://skylight.zendesk.com/hc/en-us/articles/48026687853083-Example-Calendar-Views) | 🥞 [Meal planner](https://skylight.zendesk.com/hc/en-us/articles/26901740297627-How-To-Create-A-Meal-Plan) |
 | :---: | :---: |
