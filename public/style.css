@@ -25,6 +25,9 @@ p,h1,h2,h3{margin:0}
 #shell{padding:0 var(--outer) var(--gap);height:100vh;height:100dvh;min-height:642px;display:flex;flex-direction:column}
 header{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:clamp(74px,11vh,136px);flex-shrink:0}
 .dateblock,.actions,#clock,.date,.edit-intro,.widget-title,.pair,.label-row,.cam-meta,.control-row{display:flex;align-items:center}
+#brand{display:flex;align-items:center;padding:4px 15px 4px 0;margin-right:15px;border-right:1px solid var(--grip);--home:#102749;--board:#1e61d7}
+.dark #brand{--home:#f6f9ff;--board:#70b6ff}
+#brand img,#brand svg{height:clamp(28px,2.8125vw,54px);width:auto}
 #clock{gap:.12em;font-variant-numeric:tabular-nums;line-height:1;font-size:clamp(46px,4.3vw,88px);letter-spacing:-.068em;font-weight:635;align-items:baseline}
 #ampm{font-weight:590;font-size:.37em;letter-spacing:-.02em;color:var(--muted)}
 .date{flex-direction:column;align-items:flex-start;border-left:1px solid var(--grip);padding-left:clamp(18px,1.65vw,35px);margin-left:clamp(18px,1.65vw,35px);gap:3px}
@@ -919,13 +922,15 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
 @media (max-width:1150px){
   #timer-enable{border-radius:50%;aspect-ratio:1;padding:0}
   #timer-enable span{display:none}
+  #normal{flex-wrap:wrap;gap:10px}
+  #normal:has(.calendar-members:not(:empty,[hidden])){padding-block:12px}
+  #normal .calendar-members{order:2;flex-basis:100%}
 }
 @media (max-width:1120px){.edit-intro p{max-width:285px}.actions{gap:7px}.editing .actions button{padding-inline:12px}.editing .actions .round{padding:0}.editing .secondary span{display:none}.editing .primary svg{display:none}.widget-title{font-size:20px}}
 @media (max-width:900px){
+  #brand svg{display:none}
   #shell{min-height:100dvh;height:auto;padding:0 16px var(--gap)}
   header{min-height:87px}
-  #normal:has(.calendar-members:not(:empty,[hidden])){flex-wrap:wrap;gap:10px;padding-block:12px}
-  #normal .calendar-members{order:2;flex-basis:100%}
   #editor{padding:16px 0;align-items:flex-start;flex-direction:column}
   .edit-intro p{max-width:none}
   .row{display:contents}
@@ -952,6 +957,8 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   #normal{min-height:60px}
 }
 @media (max-width:660px){
+  #brand{padding:0;border:0;margin:0}
+  .dateblock{gap:6px}
   #board{display:flex;flex-direction:column}
   #normal:has(.calendar-members:is(:empty,[hidden])) .date{display:none}
   #normal .actions{flex-shrink:0}
@@ -962,7 +969,7 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   .widget{height:clamp(318px,85vw,410px)}
   .date{margin-left:10px;padding-left:10px;gap:1px}
   .date strong,.date span{font-size:14px}
-  #clock{font-size:36px}
+  #clock{font-size:36px;margin-right:auto}
   .actions button.round{height:38px;width:38px;font-size:14px}
   header{min-height:75px}
   .primary,.quiet,.secondary{padding:0 .85em;height:40px;font-size:14px}
@@ -993,7 +1000,7 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   #dock button{height:44px}
   :root{--dock-height:142px}
 }
-@media (max-width:540px){#normal [data-act=fullscreen]{display:none}.date span{font-size:12px}.date strong{font-size:13px}#clock{font-size:31px}.date{margin-left:8px;padding-left:8px}#shell{padding-inline:12px}.edit-intro p{font-size:14px}.actions .admin{font-size:14px;padding:0 9px}}
+@media (max-width:540px){.date span{font-size:12px}.date strong{font-size:13px}#clock{font-size:31px}.date{margin-left:8px;padding-left:8px}#shell{padding-inline:12px}.edit-intro p{font-size:14px}.actions .admin{font-size:14px;padding:0 9px}}
 @media (max-width:375px){#clock{font-size:27px}.date span{max-width:90px}.date strong{font-size:12px}#normal .actions{gap:3px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .cam-empty{flex:1;margin:0 var(--pad) var(--pad);padding:12px 5%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(8px,4cqh,20px);text-align:center;border-radius:calc(var(--radius)*.7);background:linear-gradient(125deg,var(--tint),var(--soft))}

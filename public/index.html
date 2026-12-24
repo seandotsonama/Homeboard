@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f1f5f7">
   <title>Homeboard</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cdefs%3E%3ClinearGradient id='ocean' x2='0.3' y2='1'%3E%3Cstop stop-color='%232698F7'/%3E%3Cstop offset='1' stop-color='%231645C0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='256' height='256' rx='58' fill='url(%23ocean)'/%3E%3Cpath d='M45 95V86Q45 61 70 61H71V73A17 17 0 0 0 105 73V61H151V73A17 17 0 0 0 185 73V61H186Q211 61 211 86V95Z' fill='%23FFF'/%3E%3Cpath d='M45 105H211V184Q211 209 186 209H174V169Q174 163 170 160L135 131Q128 125 121 131L86 160Q82 163 82 169V209H70Q45 209 45 184Z' fill='%23FFF'/%3E%3Cpath d='M88 49V73M168 49V73' stroke='%23FFD057' stroke-width='18' stroke-linecap='round'/%3E%3Cg fill='%23FFFEF7'%3E%3Crect x='109' y='156' width='16' height='16' rx='3.5'/%3E%3Crect x='131' y='156' fill='%23FFCF62' width='16' height='16' rx='3.5'/%3E%3Crect x='109' y='178' fill='%2362DBCC' width='16' height='16' rx='3.5'/%3E%3Crect x='131' y='178' width='16' height='16' rx='3.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="/homeboard.svg">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
@@ -13,6 +13,26 @@
   <div id="shell">
     <header id="normal">
       <div class="dateblock">
+        <div id="brand">
+          <img src="/homeboard.svg" alt="Homeboard">
+          <svg viewBox="256 0 1200 256" aria-hidden="true">
+            <g transform="translate(311.9 51.862) scale(1.45)" fill-rule="evenodd">
+              <g fill="var(--home)">
+                <path transform="translate(-2 0)" d="M-6 0H29Q32 0 32 3V5Q32 7 29 8C24 9.5 23 11 23 18V44L39.5 32.8Q43 30.4 46.5 32.8L63 44V18C63 11 62 9.5 57 8Q54 7 54 5V3Q54 0 57 0H92Q95 0 95 3V5Q95 7 92 8C87 9.5 86 11 86 18V82C86 89 87 90.5 92 92Q95 93 95 95V97Q95 100 92 100H57Q54 100 54 97V95Q54 93 57 92C62 90.5 63 89 63 82V68L43 54 23 68V82C23 89 24 90.5 29 92Q32 93 32 95V97Q32 100 29 100H-6Q-9 100 -9 97V95Q-9 93 -6 92C-1 90.5 0 89 0 82V18C0 11 -1 9.5 -6 8Q-9 7 -9 5V3Q-9 0 -6 0Z"/>
+                <path transform="translate(96 0)" d="M32 26H47C70 26 79 35 79 57V70C79 92 70 101 47 101H32C9 101 0 92 0 70V57C0 35 9 26 32 26ZM34 44C24.4 44 22 47.2 22 57V70C22 79.8 24.4 83 34 83H45C54.6 83 57 79.8 57 70V57C57 47.2 54.6 44 45 44Z"/>
+                <path transform="translate(184.5 0)" d="M3 27H18Q21 27 21 30V35C24.7 29.6 30.4 26 40.5 26H44C54 26 60 29.6 64 36 69 29 75.5 26 85 26H90C108 26 117 35 117 53V97Q117 100 114 100H98Q95 100 95 97V56C95 47.5 92.5 45 85 45H81C73.3 45 69.5 49 69.5 57.7V97Q69.5 100 66.5 100H50.5Q47.5 100 47.5 97V56C47.5 47.5 45 45 37.5 45H33.5C25.8 45 22 49 22 57.7V97Q22 100 19 100H3Q0 100 0 97V30Q0 27 3 27Z"/>
+                <path transform="translate(311 0)" d="M32 26H44C67 26 76 35.3 76 56V66Q76 70.5 71.5 70.5H21.6V73.1C21.6 81.6 24.7 84.5 33.5 84.5H44C50.8 84.5 53.3 83.5 54.9 79.5Q55.6 77.5 58 77.5H73Q76 77.5 75 81C72 95.6 63.6 101 44.5 101H32C9 101 0 92 0 70V57C0 35 9 26 32 26ZM21.6 56.4H54.6V54.5C54.6 46 51.4 42.5 42.5 42.5H33.5C24.6 42.5 21.6 45.8 21.6 54.5Z"/>
+              </g>
+              <g fill="var(--board)">
+                <path transform="translate(397 0)" d="M3 -2H19Q22 -2 22 1V34C26 28.6 32 26 41 26H48C69 26 78 35.6 78 57V70C78 91.4 69 101 48 101H41C31.8 101 25.6 97.8 21 92V97Q21 100 18 100H3Q0 100 0 97V1Q0 -2 3 -2ZM35.6 44.5C26 44.5 22 48 22 58.5V68.5C22 79 26 82.5 35.6 82.5H44C53.6 82.5 56 79.3 56 69.5V57.5C56 47.7 53.6 44.5 44 44.5Z"/>
+                <path transform="translate(483.5 0)" d="M32 26H47C70 26 79 35 79 57V70C79 92 70 101 47 101H32C9 101 0 92 0 70V57C0 35 9 26 32 26ZM34 44C24.4 44 22 47.2 22 57V70C22 79.8 24.4 83 34 83H45C54.6 83 57 79.8 57 70V57C57 47.2 54.6 44 45 44Z"/>
+                <path transform="translate(649 0) scale(-1 1)" d="M3 27H18Q21 27 21 30V35C26 28.6 32 26 41 26H48C69 26 78 35.6 78 57V70C78 91.4 69 101 48 101H41C31.8 101 25.6 97.8 21 92V97Q21 100 18 100H3Q0 100 0 97V30Q0 27 3 27ZM35.6 44.5C26 44.5 22 48 22 58.5V68.5C22 79 26 82.5 35.6 82.5H44C53.6 82.5 56 79.3 56 69.5V57.5C56 47.7 53.6 44.5 44 44.5Z"/>
+                <path transform="translate(660 0)" d="M3 27H18Q21 27 21 30V38C24.9 29.8 31.6 26 40.5 26H43Q46 26 46 29V43.5Q46 46.5 43 46.5H38.5C26.5 46.5 22 51.4 22 64V97Q22 100 19 100H3Q0 100 0 97V30Q0 27 3 27Z"/>
+                <path transform="translate(789 0) scale(-1 1)" d="M3 -2H19Q22 -2 22 1V34C26 28.6 32 26 41 26H48C69 26 78 35.6 78 57V70C78 91.4 69 101 48 101H41C31.8 101 25.6 97.8 21 92V97Q21 100 18 100H3Q0 100 0 97V1Q0 -2 3 -2ZM35.6 44.5C26 44.5 22 48 22 58.5V68.5C22 79 26 82.5 35.6 82.5H44C53.6 82.5 56 79.3 56 69.5V57.5C56 47.7 53.6 44.5 44 44.5Z"/>
+              </g>
+            </g>
+          </svg>
+        </div>
         <div id="clock"><span id="time"></span><span id="ampm"></span></div>
         <div class="date"><strong id="weekday"></strong><span id="date"></span></div>
       </div>
@@ -21,7 +41,6 @@
         <button id="timer-enable" class="secondary" data-i="speaker" aria-label="Enable timer sound" title="Enable timer sound" hidden><span>Enable timer sound</span></button>
         <button id="countdown" data-page="timer" data-i="timer" hidden><span></span></button>
         <button class="round" data-act="theme" aria-label="Dark mode" title="Dark mode"></button>
-        <button class="round" data-act="fullscreen" aria-label="Full screen" title="Full screen"></button>
         <button class="round" data-page="settings" data-i="gear" aria-label="Settings" title="Settings"></button>
         <button data-act="edit" class="primary admin" data-i="layout">Edit layout</button>
       </div>

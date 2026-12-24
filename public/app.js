@@ -34,7 +34,6 @@ const paths = {
   moon:'<path d="M20.5 14.1A9 9 0 0 1 9.9 3.5a9 9 0 1 0 10.6 10.6Z"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   full:'<path d="M3.5 9V4h5M15.5 4h5v5m0 6v5h-5m-7 0h-5v-5"/>',
-  collapse:'<path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/>',
   layout:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   radar:'<circle cx="12" cy="12" r="9.6"/><path d="M16.8 10A5.2 5.2 0 1 1 14 7.2M12 12l6.6-6.6"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
   note:'<path d="M14 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8Zm0 0v-5a2 2 0 0 1 2-2h5M8 8h8m-8 4h3"/>',
@@ -99,18 +98,14 @@ function clock(){
 }
 function appearance(){
   const dark=root.classList.contains("dark");
-  const theme=$('[data-act="theme"]'), full=$('[data-act="fullscreen"]');
+  const theme=$('[data-act="theme"]');
   theme.innerHTML=icon(dark?"sun":"moon");
   theme.title=dark?"Light mode":"Dark mode";
   theme.setAttribute("aria-label",theme.title);
-  full.innerHTML=icon(document.fullscreenElement?"collapse":"full");
-  full.title=document.fullscreenElement?"Exit full screen":"Full screen";
-  full.setAttribute("aria-label",full.title);
-  full.hidden=!document.fullscreenEnabled;
   if($("#settings")){
     $("#settings [data-act=theme]").setAttribute("aria-pressed",dark);
     const toggle=$("#settings [data-act=fullscreen]");
-    toggle.hidden=full.hidden;
+    toggle.hidden=!document.fullscreenEnabled;
     toggle.setAttribute("aria-pressed",!!document.fullscreenElement);
   }
 }
@@ -1999,7 +1994,7 @@ function renderBoard(){
     else button.removeAttribute("aria-current");
   }
   $("[data-page=all]",dock).setAttribute("aria-pressed",all);
-  $("#normal .calendar-members").hidden=!!view;
+  $("#normal .calendar-members").hidden=!!view&&!all;
   $('#normal [data-act="edit"]').hidden=!!view;
   const title=view==="climate"?widgets.climate[0]:view?pages[view][0]:"Home";
   document.title=view?title+" · Homeboard":"Homeboard";
