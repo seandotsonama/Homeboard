@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import DEFAULT, Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
@@ -64,6 +64,8 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(url.path, base)
         if request.data:
             item = json.loads(request.data)
+            private = item.get("extendedProperties", {}).get("private", {})
+            self.assertTrue(all(isinstance(value, str) for value in private.values()))
             if item["id"] in self.events:
                 body = io.BytesIO(b'{"error":{"errors":[{"reason":"duplicate"}]}}')
                 raise HTTPError(request.full_url, 409, "Conflict", {}, body)
@@ -220,7 +222,7 @@ class CalendarTest(unittest.TestCase):
         household.add_event(form)
         household.add_event(form)
         household.add_event({"id": "b"*32, "title": "Trip", "date": "2026-12-30", "endDate": "2026-12-31",
-                             "allDay": True})
+                             "allDay": True, "member": None})
         self.assertEqual(len(self.events), 2)
         self.assertEqual(self.events["b"*32]["end"], {"date": "2027-01-01"})
         events = household.calendar_data("2026-12")["events"]
@@ -329,7 +331,7 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual([e["day"] for e in data["events"] if e["id"] == "0"],
                          ["2027-01-29", "2027-01-30", "2027-01-31"])
         self.assertFalse(household.calendar_data("2027-02")["events"])
-        for member in (alex, None):
+        for member in (alex, None, alex):
             entry = household.calendar_data("2027-01")["events"][0]
             household.change_event({**entry, "date": entry["startDay"], "endDate": entry["endDay"],
                                     "allDay": True, "member": member}, deleting=False)
@@ -349,16 +351,26 @@ class CalendarTest(unittest.TestCase):
         self.events["overlap"]["organizer"]["email"] = "work@example.com"
         self.events["unknown"]["organizer"]["email"] = "unknown@example.com"
         self.events["removed"]["attendees"].pop()
-        for _ in range(2):
+        invitations = list(self.events.values())
+        self.sms("+12025550101", "Trip Dec 26-27")
+        self.sms("+12025550102", "Practice Dec 29")
+        rejected = HTTPError("https://example.com", 400, "Required", {}, io.BytesIO())
+        with rejected, patch.object(household, "post_event", wraps=household.post_event, side_effect=[rejected, DEFAULT]):
             with patch.object(household.wake, "wait", side_effect=StopIteration), self.assertRaises(StopIteration):
                 household.poll(self.fail)
-            self.assertFalse(household.sync_error)
-            household.settings.clear()
-            with patch.object(household.threading.Thread, "start"):
-                household.start(self.fail)
-        self.assertEqual([key for key, item in self.events.items() if item["attendees"][-1]["responseStatus"] == "accepted"],
+        self.assertIn("400", household.sync_error)
+        self.assertEqual([e["summary"] for e in household.settings["queue"].values()], ["Trip"])
+        self.assertEqual([e["summary"] for e in self.events.values() if "summary" in e], ["Practice"])
+        self.assertEqual([item["id"] for item in invitations if item["attendees"][-1]["responseStatus"] == "accepted"],
                          ["open", "overlap"])
-        self.assertTrue(all(e["attendees"][0]["responseStatus"] == "declined" for e in self.events.values()))
+        self.assertTrue(all(e["attendees"][0]["responseStatus"] == "declined" for e in invitations))
+        household.settings.clear()
+        with patch.object(household.threading.Thread, "start"):
+            household.start(self.fail)
+        with patch.object(household.wake, "wait", side_effect=StopIteration), self.assertRaises(StopIteration):
+            household.poll(self.fail)
+        self.assertFalse(household.sync_error or household.settings["queue"])
+        self.assertEqual([e["summary"] for e in self.events.values() if "summary" in e], ["Practice", "Trip"])
         self.assertEqual(len([c for c in household.urlopen.call_args_list if c.args[0].get_method() == "PATCH"]), 2)
 
     def test_shared_user_edit_keeps_the_right_number_and_rejects_stale_changes(self):
