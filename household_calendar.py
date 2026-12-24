@@ -446,11 +446,13 @@ def receive_messages():
 def event_payload(item):
     payload = item.copy()
     if "member" in payload:
-        member = payload.pop("member") or {}
-        payload["colorId"] = member.get("color")
-        payload["extendedProperties"] = {"private": {"homeboardName": member.get("name"),
-                                                     "homeboardColor": member.get("color"),
-                                                     "homeboardUnassigned": None if member else "true"}}
+        member = payload.pop("member")
+        if member:
+            payload["colorId"] = member["color"]
+            private = {"homeboardName": member["name"], "homeboardColor": member["color"]}
+        else:
+            private = {"homeboardUnassigned": "true"}
+        payload["extendedProperties"] = {"private": private}
     return payload
 
 
@@ -534,6 +536,13 @@ def change_event(body, deleting):
             raise ValueError("Reopen the day to get the current event.")
     if not deleting:
         payload = event_payload(form_event(body))
+        if "member" in body:
+            private = payload["extendedProperties"]["private"]
+            if body["member"]:
+                private["homeboardUnassigned"] = None
+            else:
+                payload["colorId"] = None
+                private.update(homeboardName=None, homeboardColor=None)
         for field in ("start", "end"):
             if "date" in payload[field]:
                 payload[field].update(dateTime=None, timeZone=None)
@@ -591,14 +600,21 @@ def change_event(body, deleting):
 
 
 def post_events():
+    failure = None
     for key, item in list(settings.get("queue", {}).items()):
         if "review" in item:
             continue
-        post_event(key, item)
+        try:
+            post_event(key, item)
+        except (OSError, HTTPException, KeyError, ValueError, TypeError) as error:
+            failure = error
+            continue
         with lock:
             queue = settings["queue"].copy()
             del queue[key]
             save(queue=queue)
+    if failure:
+        raise failure
 
 
 def accept_invitations():
@@ -658,8 +674,10 @@ def poll(add_notes):
         if "google" in settings:
             try:
                 post_events()
+            except HTTPError as error:
+                problem = f"Could not save an event to Google Calendar (HTTP {error.code}). Homeboard will retry."
             except (OSError, HTTPException, KeyError, ValueError, TypeError):
-                problem = "Google Calendar sync paused. Unsent entries are saved for retry."
+                problem = "Some events are waiting to sync with Google Calendar. Homeboard will retry."
             try:
                 accept_invitations()
             except (OSError, HTTPException, KeyError, ValueError, TypeError):
