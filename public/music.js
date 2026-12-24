@@ -56,6 +56,7 @@ export function mount(host){
       <button data-command="previous" aria-label="Previous track" disabled>${icon("skip")}</button>
       <button class="play-main" aria-label="Play" disabled>${icon("play")}</button>
       <button data-command="next" aria-label="Next track" disabled>${icon("skip")}</button>
+      <button data-command="stop" aria-label="Stop Spotify Radio" title="Stop Spotify Radio" hidden>${icon("stop")}</button>
     </div>
     <div class="levels"></div>
   </div>
@@ -81,7 +82,8 @@ export function mount(host){
   enableKeyboard(find(".music-browser"));
   host.addEventListener("error",e=>{if(e.target.matches("img"))e.target.remove()},true);
   const query=find(".music-search input"), list=find(".music-results"), levels=find(".levels"), seek=find(".timeline input");
-  const main=find(".play-main"), heading=find(".result-heading h2"), more=find(".result-heading button");
+  const main=find(".play-main"), stop=find('[data-command="stop"]');
+  const heading=find(".result-heading h2"), more=find(".result-heading button");
 
   const views=find(".spotify-views");
   find(".sources").after(views);
@@ -119,6 +121,8 @@ export function mount(host){
     main.setAttribute("aria-label",loaded?toggle[0].toUpperCase()+toggle.slice(1):"Play "+ready.title);
     main.innerHTML=icon(toggle);
     main.disabled=!available||busy||!!(loaded&&!room.playing&&!room.actions.includes("Play"));
+    stop.hidden=!loaded||!room.autoplay||toggle==="stop"||!room.actions.includes("Stop");
+    stop.disabled=busy;
     for(const action of ["Next","Previous"]){
       find(`[data-command="${action.toLowerCase()}"]`).disabled=!available||busy||!room.actions.includes(action);
     }
@@ -185,7 +189,7 @@ export function mount(host){
       lastRead=Date.now();
       draw();
       if(tab==="queue"&&(changed||prior?.online!==lead()?.online||prior?.members.length!==lead()?.members.length||
-         (queue&&(queue.room!==selected||prior?.queueSize!==lead()?.queueSize||prior?.title!==lead()?.title)))){
+         (queue&&(queue.room!==selected||prior?.queueSize!==lead()?.queueSize||prior?.queueTrack!==lead()?.queueTrack||prior?.title!==lead()?.title)))){
         queue=null;
         browse();
       }else if((configured!==data.spotify&&tab==="spotify")||
@@ -203,7 +207,8 @@ export function mount(host){
     busy=true;version++;
     draw();
     try{
-      await post("command",{action,value,room:room.id,members:room.members});
+      const selection=action==="start"?{value:value.id,radio:value.radio}:{value};
+      await post("command",{action,...selection,room:room.id,members:room.members});
       if(action==="join"||action==="separate")await new Promise(resolve=>setTimeout(resolve,550));
     }catch(error){notify(error.message)}
     finally{busy=false;await refreshRooms();if(host.isConnected)draw()}
@@ -261,7 +266,7 @@ export function mount(host){
     artInView.disconnect();
     results=items;
     list.innerHTML=items.map((item,i)=>`<div class="music-row">
-      <button class="play-item" data-index="${i}" aria-label="Play ${safe(item.title)} by ${safe(item.artist)}" ${online()&&!busy?"":"disabled"}>
+      <button class="play-item" data-index="${i}" aria-label="Play ${safe(item.title)}${item.radio||item.id.startsWith("spotify:artist:")?", ":" by "}${safe(item.artist)}" ${online()&&!busy?"":"disabled"}>
         ${item.number?`<span class="queue-number">${item.number}</span>`:""}${image(item.art,true)}<span class="item-name"><strong>${safe(item.title)}</strong><span>${safe(item.artist)}</span></span>${icon("play")}
       </button>
       ${item.id.startsWith("spotify:")?`<a href="${safe(spotifyURL(item.id))}" target="_blank" rel="noopener noreferrer" aria-label="Open ${safe(item.title)} on Spotify" title="Open in Spotify">${icon("outgoing")}</a>`:""}
@@ -471,7 +476,7 @@ export function mount(host){
       loadPlaylists(++searchVersion,Number(d.offset)).catch(error=>{button.disabled=false;notify(error.message)});
     }
     if(d.room)choose(d.room);
-    if(d.command)send(d.command,d.command==="start"?ready.id:undefined);
+    if(d.command)send(d.command,d.command==="start"?ready:undefined);
     if(d.source||d.mode){
       tab=d.source||d.mode;query.value="";
       if(tab==="queue")queue=null;
@@ -483,10 +488,10 @@ export function mount(host){
       if(room.source==="TV"){
         modal("Switch from TV to music?",`<p class="cam-info">Playing <b>${safe(item.title)}</b> will replace TV audio in ${safe(room.name)}${room.members.length>1?" and its grouped speakers":""}.</p>
           <div class="form-actions"><button class="quiet" data-act="close">Cancel</button><button class="primary">Play music</button></div>`);
-        $(".primary",panel).onclick=()=>{panel.close();send("start",item.id,room)};
+        $(".primary",panel).onclick=()=>{panel.close();send("start",item,room)};
       }else{
         if(!item.number&&tab!=="playlists")ready=item;
-        send("start",item.id);
+        send("start",item);
       }
     }
     const line=button.closest(".level");
