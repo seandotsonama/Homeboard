@@ -48,47 +48,137 @@ The calendar and meal planner each have their own screen. These examples come fr
 
 ### ✨ Homeboard on the wall
 
-Check the rain chart, read the pizza note, switch on a light and see what’s on the calendar from one screen. The colored initials beside the clock match the ones on notes and events.
+![Homeboard on the wall with Weather, Notes, Lights and Calendar above the bottom dock](docs/screenshots/home.png)
 
-![Homeboard with an hourly forecast, color-coded sticky notes, five light switches and a monthly calendar](docs/screenshots/home.png)
+Dinner starts at six. A shower is on the way, Jordan is picking pizza toppings and the string lights are already on. The colored initials beside the clock match the ones on notes and events.
 
-*These screenshots use sample data and show the earlier navigation. The bottom dock now replaces the Menu button.*
+*We captured Homeboard in Chrome with Playwright and sample household data. The camera previews and album covers use artwork from this repository.*
 
 <a name="widgets"></a>
 
-## 🧩 Nine widgets, six spots on Home
+## 🧩 Widget guide
 
-Tap a shortcut in the bottom dock to switch screens. **Home** brings back your saved layout. In **All Widgets**, adjust the Nest target, fan speed and light directly on **Thermostat & Fan**. Tap its corner button to expand it. Tap any other card to open it, or tap **All Widgets** again to go back.
+[Weather](#weather) · [Radar](#radar) · [Notes](#notes) · [Lights](#lights) · [Timer](#timer) · [Thermostat&nbsp;&amp;&nbsp;Fan](#climate) · [Blink&nbsp;cameras](#cameras) · [Up&nbsp;Next](#up-next) · [Calendar](#calendar) · [Music](#music)
 
-The grid includes Music. **Lights** has its own dock shortcut with a count of the lights that are on. You can also put Lights on Home. If you had News on Home, **Thermostat & Fan** takes its place at the same size.
+Choose up to six of the nine cards in the [widget picker](docs/screenshots/widgets.png). Tap a card’s corner button to expand it and **Home** to return to your layout. **Music** opens from the dock and leaves all six Home spots free.
 
-| Widget | What you can do |
-| --- | --- |
-| 🌤️ **Weather** | Swipe through the next 24 hours. Tap the sky for seven days of highs, lows and rain chances. When rain is close, the chart shows the next hour. |
-| 🗺️ **Radar** | Enlarge the map, zoom in and press ▶️ to replay recent radar. Drag the timeline to see when a shower passed. The map follows your weather location. |
-| 📌 **Notes** | On the computer, tap **+** to write a note. Tap someone’s initials to assign it, choose **Pin to top** if needed, then tap **Save note**. Notes sent by text start with the sender’s initials. Tap any note on the frame to read it in full. |
-| 💡 **Lights** | See how many lights are on and tap a switch to change it. Homeboard checks the result with the Kasa device. An unreachable switch shows **Offline**. |
-| ⏲️ **Timer** | Choose a preset from 1 to 30 minutes or tap **+** for a custom countdown or alarm. Run two at once. **Test sound** previews the alert. |
-| 🌡️ **Thermostat & Fan** | Tap **Climate** to see the indoor temperature, humidity and Nest target. Tap **Cool** or **Heat** to switch modes and use **−** or **+** to adjust the target by 1°F. Release the **Living Room Fan** slider at **Off** or **1–6**. **Last sent** shows Bond’s setting, which can differ from the fan’s actual speed. Use **Fan light** to set brightness from 1–100% or slide to 0% to turn the light off. |
-| 📷 **Blink cameras** | Check the time on a snapshot and tap it for a live view. Closing the viewer stops the stream. Each screen needs its own pairing. |
-| 🔜 **Up Next** | See the next four calendar events. The first one counts down during the last hour. Tap an event for that day’s agenda or the heading for the full calendar. |
-| 📆 **Calendar** | Tap a date to read the agenda. Open the full calendar to add an event and choose who it’s for. **Today** jumps back to the current month. |
+The **All Widgets** grid includes Music. You can adjust the climate controls directly in the grid. Tap another card to open it or **All Widgets** again to go back. **Lights** has its own shortcut in the dock.
 
-### 🍕 Pizza night, down to the second
+We built the cards with [HTML](public/index.html), [CSS](public/style.css) and [plain JavaScript](public/app.js). A [Python server](server.py) connects them to household devices and online services. The [Dockerfile](Dockerfile) starts with Python 3.12 and installs BlinkPy and FFmpeg. You can [try Notes and Timer](#computer-demo) before connecting any accounts.
 
-One timer for the crust, one for the garlic bread. HAL announces the countdown length at the start and says “Time’s up” before Marimba plays. Keep the tab open on the screen where you started the timers. That’s where they ring.
+<a name="weather"></a>
 
-![Two countdowns running beside four upcoming events in dark mode](docs/screenshots/timers-and-up-next.png)
+### 🌤️ Weather
+
+<img src="docs/screenshots/weather.png" width="620" alt="Demo Bay at 76°F with rain expected in 15 minutes and a 55% chance at 6 PM">
+
+Swipe through the next 24 hours or tap the sky for the [seven-day forecast](docs/screenshots/forecast.png). Each percentage gives the chance of precipitation that hour. The bars show how heavy the rain could get in the next 60 minutes. In this example, the heaviest rain is 30 to 45 minutes away.
+
+The [server](server.py) uses **Open-Meteo** for city search, forecasts and 15-minute rain estimates. Choose **Settings → Weather location** on the computer. [CSS](public/style.css) layers the [coast](public/coast.png) and [clouds](public/clouds.jpg) behind SVG weather icons. We used [ImageGen](https://github.com/seandotsonama/SkylightFrame/commit/c2d64a3d675c150f5a9631575d368cba7a0de52b) to make the cloud layer.
+
+<a name="radar"></a>
+
+### 🗺️ Radar
+
+<img src="docs/screenshots/radar.png" width="620" alt="Rain bands over Seattle with zoom buttons, a play button and a timeline set to 3:40 PM">
+
+Tap **▶** to replay recent showers or drag the timeline to a particular time. Use **+** and **−** to zoom around the location you picked in Weather.
+
+The [server](server.py) caches a list of up to 13 recent **RainViewer** images for five minutes. [JavaScript](public/app.js) lines up the precipitation images with [OpenStreetMap](https://www.openstreetmap.org/copyright) tiles. Moving the slider swaps the radar layer while the streets stay in place.
+
+<a name="notes"></a>
+
+### 📌 Notes
+
+<img src="docs/screenshots/notes.png" width="620" alt="A pinned pizza note for Jordan above library and movie reminders for Alex and Riley">
+
+On the computer, tap **+**, write a note and select someone’s initials to assign it. Choose **Pin to top** to keep it visible, then tap **Save note**. On the wall display, tap a note to read it in full.
+
+The browser sends edits to `/api/state`. The [Python server](server.py) saves them in `/data/home.json` and shares them with other screens. With [Twilio](#household) connected, text `Note Bring popcorn` from a saved number. The [text handler](household_calendar.py) adds the sender’s initials.
+
+<a name="lights"></a>
+
+### 💡 Lights
+
+<img src="docs/screenshots/lights.png" width="620" alt="Five Kasa switches with Porch, Kitchen and String lights on and Patio and Hall off">
+
+Tap a switch to change it. The **Lights** badge in the dock counts how many are on. If Homeboard can’t reach a device, its switch reads **Offline**.
+
+[lights.py](lights.py) uses Python’s **socket** library to talk directly to compatible **TP-Link Kasa** devices over local TCP port 9999. It checks the device ID and alias before switching, then reads the relay state back to confirm the change.
+
+At startup, the server reads `/data/lights.json` from the private Docker volume. Use each light’s exact Kasa alias as its key. Supply its network address as `host`, its ID as `device` and, for a power strip, the individual `outlet` ID.
+
+<a name="timer"></a>
+
+### ⏲️ Timer
+
+<img src="docs/screenshots/timer.png" width="620" alt="Two countdowns with 8 minutes 42 seconds and 3 minutes 13 seconds left, each with pause and stop controls">
+
+One timer for the crust, one for the garlic bread. Start a countdown for **1, 5, 10, 15 or 30 minutes** with one tap. Use **+** for a custom countdown, an alarm or **Test sound**. Keep the tab open on the screen where you started the timers. That’s where they ring.
+
+[JavaScript](public/app.js) stores both timers in the tab’s `sessionStorage` and draws the dials with SVG. We used [Piper](https://github.com/seandotsonama/SkylightFrame/commit/ceec00fc6f73132e7b7514f3643043802c80ecc1) to generate HAL’s [countdown clips](public/timer-voice.mp3). The browser’s **Web Audio API** plays the duration at the start and the [alert](public/marimba.mp3) at zero. HAL says “Time’s up” once and Marimba repeats for up to three minutes.
+
+[↑ Widget guide](#widgets)
+
+<a name="climate"></a>
+
+### 🌡️ Thermostat & Fan
+
+<img src="docs/screenshots/climate.png" width="620" alt="Nest reports 75°F indoors and 48% humidity with cooling set to 73°F. The fan is set to speed 3 and its light to 65%.">
+
+Tap **Climate** in the dock to check the indoor temperature and humidity. Switch between **Cool** and **Heat** and tap **−** or **+** to change the target by 1°F. If Nest is in Eco, Off or Heat • Cool, switch modes in Google Home first.
+
+Release the fan slider at **Off** or **1–6**. **Last sent** shows Bond’s setting, which can differ from the fan’s actual speed. On a dimmable fan light, slide to **1–100%** for brightness or **0%** for off.
+
+[climate.py](climate.py) connects the two devices independently. Set up either one under **Settings → Thermostat & Fan** on the host Mac.
+
+- **Google Nest** uses Google’s Smart Device Management API. Follow the [Device Access setup](https://developers.google.com/nest/device-access/get-started), register the redirect addresses shown under **Set up thermostat**, select the Web application OAuth JSON and authorize one thermostat.
+- **Bond** uses its local HTTP API. Enter the unit’s local IPv4 address and [Local Token](https://olibra.zendesk.com/hc/en-us/articles/360028751511--App-Find-Bond-Token-and-Account-code). If you have several ceiling fans on that unit, name this one **Living Room Fan** in Bond Home. Pairing checks for six speeds without running the fan.
+
+<a name="cameras"></a>
+
+### 📷 Blink cameras
+
+<img src="docs/screenshots/cameras.png" width="620" alt="Two sample Blink snapshots with capture times, live view buttons and a motion badge on Bay view">
+
+Check the timestamp on each snapshot. Tap an image to start a short live view and close the viewer to stop it.
+
+[blink_cameras.py](blink_cameras.py) uses **BlinkPy** and **aiohttp** to sign in and fetch camera images. **FFmpeg** converts the live stream into JPEG frames that the browser displays without audio. The [Dockerfile](Dockerfile) pins `blinkpy==0.26.0` and installs FFmpeg.
+
+On the host Mac, open **Settings → Blink cameras** and sign in. Choose **Pair screen** there and on the other screen’s camera card. Enter the eight-digit code within two minutes. Pair each display separately. Anyone at a paired display can view the cameras.
+
+<a name="up-next"></a>
+
+### 🔜 Up Next
+
+<img src="docs/screenshots/up-next.png" width="620" alt="Four upcoming events, starting with pizza night in 45 minutes and a movie at 7:30 PM">
+
+Tap an event for that day’s agenda or the heading for the full calendar. If the top event has a start time, a countdown appears in the final hour. Put [Timer and Up Next side by side](docs/screenshots/timers-and-up-next.png) to see how much time you have before dinner.
+
+Up Next shares the [Calendar](#calendar) widget’s **Google Calendar** connection. The [Python calendar module](household_calendar.py) selects up to four events that haven’t ended. The [browser](public/app.js) reads `/api/calendar/upcoming`, calculates the countdown and refreshes the list when an event ends.
+
+<a name="calendar"></a>
+
+### 📆 Calendar
+
+![June calendar with events colored by household member, a camping trip spanning three days and an Add event button](docs/screenshots/calendar.png)
+
+Tap a date to read its agenda, edit an event or delete it. Choose **Add event** to set a time and assign a person. **Today** returns to the current month. A colored bar connects the days of a longer event.
+
+On the host Mac, open **Settings → Household calendar**, select the JSON file for a Google **Desktop app** OAuth client and sign in. [household_calendar.py](household_calendar.py) uses the **Google Calendar API** to create a calendar named **Household**. Python’s `zoneinfo` keeps events on Eastern time. You can also [add events by text with Twilio](#household).
 
 <a name="music"></a>
 
-### 🎶 Pick the soundtrack
+### 🎶 Music
 
-Tap **Music** in the dock to open the full-screen player. All six Home widget spots stay free. Choose a Sonos room, browse the queue or tune in to SomaFM radio. Connect Spotify to search for tracks and pin playlists. Tap the search field for the on-screen keyboard.
+![Sonos playing Blue Skies in the kitchen, with room selection, volume controls and a five-track queue](docs/screenshots/music.png)
 
-![Homeboard’s Music screen showing a sample Sonos room, transport controls and a five-track queue](docs/screenshots/music.png)
+Pick a **Sonos** room, adjust its volume and tap a song in **Queue**. With two rooms, choose **Both** to group them. **Radio** lists SomaFM stations. Tap the search field for the on-screen keyboard.
 
-[↑ Back to quick links](#homeboard)
+- [music.js](public/music.js) draws the player. [sonos.py](sonos.py) uses **SSDP** to find speakers on the local network and **UPnP/SOAP** to control them. If discovery misses a speaker, set `SONOS_HOSTS` to a comma-separated list of all speaker addresses before starting [Compose](compose.yaml).
+- Add **Spotify** in the Sonos app for playback. On the host Mac, open **Music → Connections** to add Spotify Web API credentials for search. Sign in separately to browse your playlists. Anyone at a display can see pinned links and your linked playlists, including private ones.
+
+[↑ Widget guide](#widgets) · [↑ Back to quick links](#homeboard)
 
 <a name="settings"></a>
 
@@ -100,31 +190,20 @@ Tap **Music** in the dock to open the full-screen player. All six Home widget sp
 2. Drag cards to swap them, or tap two in sequence. On a wide screen, drag the dividers to resize them. **Undo** and **Redo** let you experiment.
 3. Tap **Save layout**. Other visible boards pick up the change automatically. **Cancel** discards the draft.
 
-<img src="docs/screenshots/forecast.png" width="458" alt="Seven-day forecast with feels-like temperature, humidity and wind">
+If you saved a layout with News, **Thermostat & Fan** takes its place at the same size.
+
+<a name="household"></a>
 
 ### 👥 Give each person a color
 
-Open **Settings → User management** on the computer. Choose **Add user**, enter a display name and mobile number, pick a color and tap **Save changes**. New entries use that color. Existing notes and events keep their original labels.
+Open **Settings → User management** on the computer. Choose **Add user**, enter a display name and mobile number, pick a color and tap **Save changes**. If you add email addresses, Household automatically accepts pending invitations from those addresses, even when events overlap.
 
-With Twilio connected, only saved numbers can send items to the board. Here are two texts to try.
+To send notes and events by text, connect **Twilio** under **Settings → Household calendar** on the host Mac. Homeboard checks incoming messages from saved numbers every 30 seconds.
 
 | Text message | What appears |
 | --- | --- |
 | `Note Bring popcorn` | 📌 A sticky note with the sender’s initials. |
 | `Movie night Friday at 7:30 pm` | 📆 A calendar event. Homeboard holds unclear dates for review. |
-
-### 🔗 Connect the extras
-
-Start with the dashboard on the host computer. Each connection is optional.
-
-| Service | Setup |
-| --- | --- |
-| 🗓️ **Google Calendar & Twilio** | Open **Settings → Household calendar** on the host Mac. Connect Google Calendar for events and add Twilio for incoming texts. Calendar times use Eastern time. |
-| 📷 **Blink** | On the host Mac, open **Settings → Blink cameras** and sign in. Choose **Pair screen** there and in the frame’s camera widget. Enter the eight-digit code on the frame within two minutes. Anyone at a paired screen can view the cameras. |
-| 🎧 **Sonos & Spotify** | Open **Music → Connections** on the host Mac. For speakers that discovery misses, set `SONOS_HOSTS` to their comma-separated addresses before starting Compose. Playlists you pin are visible on every display. |
-| 💡 **Kasa** | [Lights](lights.py) reads `/data/lights.json` when the server starts. Each light’s name must match its device alias. Supply its `host` and `device` ID, plus `outlet` for a multi-outlet device. Keep this file in the private data volume. |
-| **Bond** | Open **Settings → Thermostat & Fan** on the host Mac. Enter the unit’s local IPv4 address and [Local Token](https://olibra.zendesk.com/hc/en-us/articles/360028751511--App-Find-Bond-Token-and-Account-code). If the unit has multiple ceiling fans, name the intended one **Living Room Fan** in Bond Home. Pairing checks the available commands without running the fan. |
-| **Google Nest** | On the same screen, expand **Set up thermostat**. Follow the [Device Access setup](https://developers.google.com/nest/device-access/get-started), register the redirect addresses shown, and select the Web application JSON. Authorize one thermostat. Use Google Home to leave Eco, Off or Heat • Cool before adjusting a target here. |
 
 ### 🖼️ Which settings follow the screen?
 
@@ -397,6 +476,6 @@ Follow a sticky note from the computer to the kitchen wall. 📌
 2. **Save it.** The [Python server](server.py) checks whether another screen changed the notes first. If the edit is current, it saves the new revision in `/data/home.json` inside Docker’s data volume.
 3. **See it.** A visible board checks for changes every five seconds while it’s idle. The frame picks up the note without a reload.
 
-The server caches Open-Meteo forecasts and RainViewer radar frames. The browser layers the radar over OpenStreetMap tiles. [Calendar and texts](household_calendar.py), [cameras](blink_cameras.py), [music](sonos.py) and [lights](lights.py) each have their own Python module.
+The [Compose file](compose.yaml) mounts the `home-data` volume at `/data`. It holds the shared board and the settings for connected services. Each browser keeps its own theme in `localStorage` and its timers in `sessionStorage`.
 
 [↑ Back to quick links](#homeboard)
