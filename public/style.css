@@ -34,10 +34,12 @@ header{display:flex;align-items:center;justify-content:space-between;gap:16px;mi
 .date strong{font-size:1.18em;letter-spacing:-.026em;font-weight:655}
 .date span{color:var(--muted);font-size:.99em;font-weight:450}
 .actions{gap:clamp(8px,.8vw,15px)}
-#countdown{height:44px;background:var(--tint);color:var(--accent);border-radius:24px;padding:0 .85em;font-variant-numeric:tabular-nums}
+#countdown{flex:none;width:8em;height:44px;background:var(--tint);color:var(--accent);border-radius:24px;gap:.3em;padding:0 .45em;font-variant-numeric:tabular-nums;line-height:1.1;text-wrap:balance}
+#shell:has(#frame-volume input[id]) #countdown span{font-size:.85em}
 #timer-enable{color:var(--accent)}
+#normal:has(#timer-enable:not([hidden])){flex-wrap:wrap;gap:8px;padding-block:10px}
+#normal:has(#timer-enable:not([hidden])) .calendar-members{order:2;flex-basis:100%}
 #normal .dateblock{flex-shrink:0}
-#shell:has(#timer) #countdown{display:none}
 #dock{position:sticky;bottom:max(8px,env(safe-area-inset-bottom));z-index:5;display:grid;grid-template-columns:1fr 1.35fr repeat(10,minmax(0,1fr));gap:3px;margin-top:var(--gap);background:var(--panel);box-shadow:var(--shadow);padding:clamp(5px,.52vw,10px);border-radius:var(--radius)}
 #dock button{min-width:0;height:var(--dock-height);flex-direction:column;gap:.24em;font-size:clamp(13px,1.1vw,23px);letter-spacing:-.015em;line-height:1.1;border-radius:calc(var(--radius) - 6px);color:var(--muted);position:relative;outline-offset:-2px}
 #dock button svg{width:1.62em;height:1.62em}
@@ -252,7 +254,6 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 .now-playing :is(b,small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .now-playing b{font-size:clamp(16px,5cqw,32px)}
 .now-playing small{margin-top:.35em;color:var(--muted);font-size:clamp(13px,4cqw,22px)}
-#shell:has(#settings) #normal .round{display:none}
 #settings{width:min(100%,48em);margin-inline:auto;padding:4px 5px 8px;font-size:clamp(17px,1.3vw,26px)}
 #settings h1{display:flex;align-items:center;gap:.45em}
 #settings h1 svg,#settings section>*>svg:first-child{color:var(--accent)}
@@ -529,13 +530,13 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 #board[data-view=calendar] .pair button{min-width:42px;min-height:42px}
 #board[data-view=calendar] .today-action{padding:0 1.2em;background:var(--soft);border-radius:2em}
 .new-event{margin-left:.5em;border-radius:2em}
-.calendar-members{display:flex;gap:.5em;overflow:auto;font-size:clamp(14px,1.05cqw,20px);scrollbar-width:thin}
-.widget-head .calendar-members{margin-left:auto;justify-content:flex-end;flex-wrap:wrap;max-width:100%;max-height:4.2em}
-#normal .calendar-members{flex:0 1 auto;justify-content:center;flex-wrap:wrap;max-height:4.2em;padding:0;font-size:clamp(14px,1.25vw,22px)}
-#normal .calendar-members:empty{display:none}
+.calendar-members{display:flex;gap:.5em;justify-content:center;flex-wrap:wrap;max-height:4.2em;overflow:auto;scrollbar-width:thin;font-size:clamp(14px,1.25vw,22px)}
+.calendar-members:empty{display:none}
 .calendar-members>div,.event-members label{display:flex;align-items:center;gap:.55em;border-radius:2em;background:linear-gradient(#ffffffd1,#ffffffd1) var(--member);padding:.34em .85em .34em .4em;font-weight:570}
 .dark .calendar-members>div,.dark .event-members label{background-image:linear-gradient(#172d3bd1,#172d3bd1)}
 .calendar-members>div{flex:none;gap:.4em;padding:.15em .7em .15em .2em}
+#normal:has(#countdown:not([hidden])) .calendar-members{gap:.25em;font-size:clamp(14px,1.1vw,20px)}
+#normal:has(#countdown:not([hidden])) .calendar-members>div{gap:.28em;padding-right:.4em}
 .calendar-members .member-tag{font-size:max(11px,.75em)}
 .calendar-members span{max-width:16ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :is(.calendar-members,.event-members,.cal-day,.upcoming-event,.note,.note-owner) .member-tag{display:inline-grid;place-items:center;width:1.85em;height:1.85em;border-radius:50%;background:linear-gradient(#0926384d,#0926384d) var(--member);color:white;flex:none;margin:0}
@@ -654,8 +655,6 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
   #board[data-view=calendar] .pair{gap:0}
   #board[data-view=calendar] .new-event{padding:0;margin-left:4px;width:42px}
   .new-event span{display:none}
-  .calendar-members{gap:4px}
-  .calendar-members>div{gap:3px;padding-inline:2px 5px}
   .with-entries b{font-size:16px;padding:0;justify-self:center}
   .with-entries .cal-day{--inset:1px;padding-block:3px}
   .with-entries .cal-day span{margin:0}
@@ -680,7 +679,6 @@ button:active:not(:disabled,.hourly),a.button:active{transform:scale(.975)}
 }
 @media (max-height:540px) and (orientation:landscape){
   #shell:has(#board[data-view=calendar]){min-height:355px;padding-bottom:8px}
-  #shell:has(#board[data-view=calendar]) header{min-height:58px}
   .event-panel:has(#keyboard) :is(.modal-head,.form-actions,.form-error){display:none}
 }
 .today-action{color:var(--accent);font-size:.95em}
@@ -919,11 +917,11 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   .shield:hover{border-color:var(--accent)}
 }
 @media (min-width:1650px){.credits{font-size:14px}}
-@media (max-width:1150px){
+@media (max-width:1279px){
   #timer-enable{border-radius:50%;aspect-ratio:1;padding:0}
   #timer-enable span{display:none}
   #normal{flex-wrap:wrap;gap:10px}
-  #normal:has(.calendar-members:not(:empty,[hidden])){padding-block:12px}
+  #normal:has(.calendar-members:not(:empty)){padding-block:12px}
   #normal .calendar-members{order:2;flex-basis:100%}
 }
 @media (max-width:1120px){.edit-intro p{max-width:285px}.actions{gap:7px}.editing .actions button{padding-inline:12px}.editing .actions .round{padding:0}.editing .secondary span{display:none}.editing .primary svg{display:none}.widget-title{font-size:20px}}
@@ -960,12 +958,12 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   #brand{padding:0;border:0;margin:0}
   .dateblock{gap:6px}
   #board{display:flex;flex-direction:column}
-  #normal:has(.calendar-members:is(:empty,[hidden])) .date{display:none}
+  #normal:has(.calendar-members:empty) .date{display:none}
   #normal .actions{flex-shrink:0}
-  #countdown{font-size:13px;padding:0 .5em}
+  #countdown{font-size:13px;width:6em}
   #countdown svg{display:none}
-  #normal:has(.calendar-members:not(:empty,[hidden])) .dateblock{display:contents}
-  #normal:has(.calendar-members:not(:empty,[hidden])) .date{order:1;flex:1 0 100%;flex-direction:row;justify-content:center;gap:.5em;margin:0;padding:0;border:0}
+  #normal:has(.calendar-members:not(:empty)) .dateblock{display:contents}
+  #normal:has(.calendar-members:not(:empty)) .date{order:1;flex:1 0 100%;flex-direction:row;justify-content:center;gap:.5em;margin:0;padding:0;border:0}
   .widget{height:clamp(318px,85vw,410px)}
   .date{margin-left:10px;padding-left:10px;gap:1px}
   .date strong,.date span{font-size:14px}
@@ -1041,7 +1039,6 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
 @container (max-width:440px){.cam-empty{padding:10px}.cam-empty p{max-width:28ch}.cam-tools .square{width:32px}.cam-tools .small-tag{display:none}}
 @container (max-width:340px){.cam-tools span{display:none}.cam-tools{gap:0}.cam-tools .square{width:29px}.cam-empty b{font-size:16px}}
 
-#shell:has(#music:not([hidden])) header{min-height:clamp(74px,10vh,124px)}
 #music{flex:1;min-height:0;display:grid;grid-template-columns:1.12fr 1fr;grid-template-rows:minmax(0,1fr);background:var(--panel);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;container-type:size}
 .music-deck,.music-browser{min-width:0;min-height:0;display:flex;flex-direction:column}
 .music-deck{position:relative;isolation:isolate;overflow:hidden;color:#fff;background:radial-gradient(ellipse at 20% 0%,#216665 0%,transparent 63%),linear-gradient(145deg,#103d45,#0b212d 92%);align-items:center;padding:clamp(14px,2.6cqh,40px) clamp(18px,2.2cqw,52px) clamp(12px,2cqh,35px);gap:clamp(6px,1.12cqh,18px)}
@@ -1259,7 +1256,6 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   .music-row{margin-inline:0;padding-inline:.42em}
 }
 @media(orientation:portrait) and (min-width:580px) and (min-height:930px){
-  #shell:has(#music:not([hidden])) header{min-height:86px}
   .music-deck{grid-template-columns:36% 1fr;padding:16px 24px;gap:8px 20px}
   .music-track p{font-size:18px}
   .transport{gap:20px}
@@ -1268,9 +1264,6 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   .sources button svg,.room-list svg{display:block}
   .music-browser{flex:1;padding-inline:24px}
   .music-results{overflow:auto;flex:1}
-}
-@media(max-width:600px){
-  #shell:has(#music:not([hidden])) .date{display:none}
 }
 @media(max-width:430px){
   .music-deck,.music-browser{padding-inline:12px}
