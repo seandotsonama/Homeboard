@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title description">
   <title id="title">Homeboard</title>
-  <desc id="description">A shared dashboard for the Skylight Calendar. Choose up to six of nine widgets for Home.</desc>
+  <desc id="description">A customizable replacement OS for the Skylight Calendar</desc>
   <rect width="1280" height="320" rx="28" fill="#111418"/>
   <g transform="translate(116 32) scale(.72)">
     <g id="calendar">
@@ -37,7 +37,5 @@
       </g>
     </g>
   </g>
-  <text x="640" y="272" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="28" fill="#b0bac5">
-    A shared dashboard for the Skylight Calendar<tspan dx="25" fill="#778696">·</tspan><tspan dx="25" fill="#ffcf62">9 widgets</tspan><tspan dx="13" fill="#96a5b2">→</tspan><tspan dx="13" fill="#62dbcc">Pick up to 6 for Home</tspan>
-  </text>
+  <text x="640" y="274" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="36" fill="#b0bac5">A customizable replacement OS for the Skylight Calendar</text>
 </svg>
