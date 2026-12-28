@@ -112,7 +112,7 @@ At startup, the server reads `/data/lights.json` from the private Docker volume.
 
 Run two timers or alarms at once. Tap a preset for **1, 5, 10, 15 or 30 minutes**. Use **+** for a custom countdown, an alarm or **Test sound**. Alerts play on the screen where you started the timer, so keep that tab open.
 
-[JavaScript](public/app.js) stores both timers in the tab’s `sessionStorage` and draws the dials with SVG. We used [Piper](https://github.com/seandotsonama/Homeboard/commit/ceec00fc6f73132e7b7514f3643043802c80ecc1) to generate HAL’s [countdown clips](public/timer-voice.mp3). The browser’s **Web Audio API** plays the duration at the start and the [alert](public/marimba.mp3) at zero. HAL says “Time’s up” once and Marimba repeats for up to three minutes.
+[JavaScript](public/app.js) stores both timers in the tab’s `sessionStorage` and draws the dials with SVG. The browser’s **Web Audio API** plays the [countdown duration](public/timer-voice.mp3) once at the start. An Irish woman’s voice announces preset durations. Other durations use the existing [Piper recordings](https://github.com/seandotsonama/Homeboard/commit/ceec00fc6f73132e7b7514f3643043802c80ecc1). When a timer or alarm goes off, the [spoken alert](public/marimba.mp3) plays once in the Irish voice. Only Marimba repeats, for up to three minutes. **Dismiss** stops the sound immediately.
 
 [↑ Widget guide](#widgets)
 

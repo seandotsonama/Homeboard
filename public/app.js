@@ -1486,7 +1486,7 @@ const numberOffsets=[
   57.85,58.72,59.3,60.01,60.74,61.44,62.32,63.14,64.01,64.75,65.46,66.2,66.74,
   67.49,68.21,69.01,69.83,70.67,71.6,72.47,73.15,73.95
 ];
-const presetClips={1:[73.95,75.74],5:[75.74,78.39],10:[78.39,80.54],15:[80.54,82.9],30:[82.9,85.01]};
+const presetClips={1:[73.95,75.95],5:[75.95,77.85],10:[77.85,79.95],15:[79.95,82.2],30:[82.2,84.2]};
 const hourClips={one:[85.01,85.68],many:[85.68,86.28],last:[87.47,89.09]};
 const minuteClips={one:[86.28,86.69],many:[86.69,87.47],last:[89.09,90.63]};
 const secondClips={last:[90.63,92.82]};
@@ -1784,7 +1784,7 @@ function timerPopup(){
       if(!chime){status.textContent="Marimba unavailable. Try again.";return}
       soundTest?.stop();
       const test=soundTest=playChime(false);
-      status.textContent="Listen for HAL, then Marimba.";
+      status.textContent="Listen for the spoken alert, then Marimba.";
       test.onended=()=>{if(soundTest===test)status.textContent="Keep Homeboard open on this screen."};
     }catch{status.textContent="Sound is unavailable on this screen."}
   };
