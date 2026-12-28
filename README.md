@@ -9,6 +9,7 @@
   <a href="#how-it-works"><img src="https://img.shields.io/badge/Python-3.12-356b99?logo=python&amp;logoColor=white" alt="Python 3.12"></a>
   <a href="#how-it-works"><img src="https://img.shields.io/badge/JavaScript-vanilla-eabd33?logo=javascript&amp;logoColor=white" alt="Vanilla JavaScript"></a>
   <a href="#wireless"><img src="https://img.shields.io/badge/Tailscale-private_network-4b5563?logo=tailscale&amp;logoColor=white" alt="Private Tailscale network"></a>
+  <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/License-MIT-23845b" alt="MIT License"></a>
 </p>
 
 https://github.com/user-attachments/assets/4d7a6180-0deb-4272-b8d4-f22328766811
