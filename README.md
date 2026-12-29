@@ -12,7 +12,7 @@
   <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/License-MIT-23845b" alt="MIT License"></a>
 </p>
 
-https://github.com/user-attachments/assets/4d7a6180-0deb-4272-b8d4-f22328766811
+https://github.com/user-attachments/assets/61f12d41-4b2c-4ef1-a0f0-ce2796230b33
 
 <p align="center">
   <a href="#tour">📸&nbsp;Before&nbsp;&amp;&nbsp;after</a> ·
