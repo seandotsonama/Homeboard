@@ -413,7 +413,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply({"url": ai.login(body, self.headers["Host"])})
                 if self.path == "/api/ai/logout":
                     return self.reply(ai.logout())
-                return self.reply(ai.ask(body, self.local_admin()))
+                return self.reply(ai.ask(body))
             except (OSError, HTTPException, SubprocessError, json.JSONDecodeError, KeyError, TypeError):
                 message = "Couldn’t transcribe that recording. Try typing." if voice else "AI couldn’t finish. Try again."
                 return self.reply({"error": message}, 503)

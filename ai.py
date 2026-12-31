@@ -25,7 +25,6 @@ store = Path("/data/ai.json")
 settings = json.loads(store.read_text()) if store.exists() else {"accounts": {}}
 lock = threading.Lock()
 pending = None
-failures = []
 whisper_port = os.getenv("HOMEBOARD_WHISPER_PORT", "")
 if not re.fullmatch("[0-9]{1,5}", whisper_port) or not 1 <= int(whisper_port) <= 65535:
     whisper_port = None
@@ -38,6 +37,10 @@ def save(**changes):
     settings.update(changes)
 
 
+if {"pin", "salt"}.intersection(settings.get("session") or {}):
+    save(session={k: v for k, v in settings["session"].items() if k not in ("pin", "salt")})
+
+
 def status(admin):
     with lock:
         session = settings.get("session")
@@ -48,15 +51,9 @@ def status(admin):
         return data
 
 
-def pin_hash(pin, salt):
-    return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt.encode(), 600000).hex()
-
-
 def login(body, host):
     global pending
-    pin, client = body.get("pin"), body.get("client", "")
-    if not isinstance(pin, str) or not re.fullmatch("[0-9]{6}", pin):
-        raise ValueError("Choose a six-digit PIN for the wall display.")
+    client = body.get("client", "")
     with lock:
         if settings.get("session") or not isinstance(client, str) or (client and client not in settings["accounts"]):
             raise ValueError("Check the selected account and try again.")
@@ -64,9 +61,8 @@ def login(body, host):
             save(host=uuid.uuid4().urn)
         verifier, nonce, state = secrets.token_urlsafe(48), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         redirect = "http://" + host.replace("localhost", "127.0.0.1") + "/auth/callback"
-        salt = secrets.token_hex(16)
         pending = {"state": state, "nonce": nonce, "expiry": time.monotonic() + 600, "verifier": verifier,
-                   "redirect": redirect, "client": client, "salt": salt, "pin": pin_hash(pin, salt)}
+                   "redirect": redirect, "client": client}
         params = {"client_id": client or "dynamic_agent_client", "ext_agent_host_id": settings["host"],
                   "response_type": "code", "redirect_uri": redirect, "resource": api, "state": state, "nonce": nonce,
                   "scope": "openid profile email offline_access resource.invoke " + permission,
@@ -123,8 +119,7 @@ def finish_login(args):
             model = next((m["slug"] for m in models if m["visibility"] == "list"), None)
             if not model:
                 return "limited"
-            save(session={**session, "model": model, "salt": attempt["salt"], "pin": attempt["pin"]})
-            failures.clear()
+            save(session={**session, "model": model})
             return "connected" if previous and not previous.get("limited") else "welcome"
         except (jwt.PyJWTError, OSError, HTTPException, ValueError, TypeError, KeyError):
             return "failed"
@@ -148,7 +143,7 @@ def logout():
     return {"revoked": False}
 
 
-def ask(body, admin):
+def ask(body):
     question = body.get("question")
     if not isinstance(question, str) or not 1 <= len(question.strip()) <= 1000:
         raise ValueError("Enter a question of up to 1,000 characters.")
@@ -156,17 +151,6 @@ def ask(body, admin):
         session = settings.get("session")
         if not session:
             raise ValueError("Connect your ChatGPT plan on the Homeboard Mac first.")
-        if not admin:
-            pin = body.get("pin")
-            now = time.monotonic()
-            failures[:] = [t for t in failures if now - t < 60]
-            if len(failures) >= 5:
-                raise ValueError("Too many PIN attempts. Wait a minute and try again.")
-            if not (isinstance(pin, str) and re.fullmatch("[0-9]{6}", pin)
-                    and secrets.compare_digest(pin_hash(pin, session["salt"]), session["pin"])):
-                failures.append(now)
-                raise ValueError("Check your six-digit AI PIN.")
-            failures.clear()
         if session["expires"] < time.time() + 60:
             try:
                 tokens = exchange(session["client_id"], grant_type="refresh_token", refresh_token=session["refresh"])

@@ -759,10 +759,8 @@ body:has(dialog[open]){overflow:hidden}
 .dark #ai-status.form-error{color:#ffab9d}
 #ai-status:empty{display:none}
 .ai-entry{display:flex;align-items:center;gap:10px;padding:10px;border-radius:20px;border:1px solid var(--line);background:var(--soft)}
-.ai-entry :is(textarea,input){min-width:0;padding:8px;border:0;border-radius:10px;line-height:1.35;outline-offset:0}
-.ai-entry ::placeholder{color:var(--muted);opacity:1}
-.ai-entry textarea{flex:1;resize:none;background:transparent}
-.ai-entry input{width:7em;min-height:44px;background:var(--panel);text-align:center;font-size:.9em}
+.ai-entry textarea{flex:1;min-width:0;padding:8px;border:0;border-radius:10px;line-height:1.35;outline-offset:0;resize:none;background:transparent}
+.ai-entry textarea::placeholder{color:var(--muted);opacity:1}
 .ai-entry .round,.ai-entry .primary{height:clamp(48px,3.5vw,64px)}
 .ai-entry .round{width:auto;padding:0 .5em}
 .ai-entry .round[aria-label="Stop recording"]{background:#b73336;color:#fff}
@@ -776,7 +774,6 @@ body:has(dialog[open]){overflow:hidden}
   .ai-panel[open]{padding:14px;height:86dvh}
   .ai-entry{display:grid;grid-template-columns:1fr auto auto;gap:6px;padding:7px}
   .ai-entry textarea{grid-column:1/-1}
-  .ai-entry input{width:100%;height:44px}
   .ai-entry .round{grid-column:2}
   .ai-plan{font-size:13px;gap:.45em}
   .ai-setup .form-actions{flex-wrap:wrap}

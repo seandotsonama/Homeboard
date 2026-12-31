@@ -206,10 +206,9 @@ function aiAccount({accounts,active},message=""){
   const options=Object.entries(accounts).map(([id,email])=>`<option value="${safe(id)}">${safe(email)} · ${safe(id.slice(-5))}</option>`).join("");
   modal("AI account",`<form id="ai-account" method="dialog" autocomplete="off">
     ${active?`<p>Using the ChatGPT plan for <strong>${safe(accounts[active])}</strong>.</p>
-      <p>Sign out to change the account or reset your display PIN. ${manageUsage}</p>`:
-      `<p>Allow Homeboard to use your ChatGPT plan for answers. Choose a private PIN to use your plan on the shared display.</p>
-      ${options?`<label class="field">ChatGPT account<select name="client">${options}<option value="">Add another account</option></select></label>`:""}
-      <label class="field">New six-digit display PIN<input type="password" name="pin" autocomplete="new-password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required></label>`}
+      <p>Sign out to change accounts. ${manageUsage}</p>`:
+      `<p>Anyone with access to this display can use your ChatGPT plan to ask questions.</p>
+      ${options?`<label class="field">ChatGPT account<select name="client">${options}<option value="">Add another account</option></select></label>`:""}`}
     <p class="form-error" role="alert">${safe(message)}</p>
     <div class="form-actions"><button type="button" id="ai-back" class="quiet">Back</button>
       ${active?'<button class="secondary">Sign out</button>':'<button class="primary"><img src="/openai.svg" alt="">Continue with ChatGPT</button>'}
@@ -260,14 +259,13 @@ async function askAI(result=""){
       <p id="ai-status" role="status"></p>
       <div class="ai-entry">
         <textarea name="question" aria-label="Question" placeholder="Type a question…" rows="2" maxlength="1000" autofocus></textarea>
-        ${admin||!info.connected?"":'<input type="password" name="pin" autocomplete="off" placeholder="6-digit PIN" aria-label="AI PIN" inputmode="numeric" maxlength="6">'}
         ${btn("ai-mic","mic",voice?"Speak a question":"Voice input needs a local microphone and transcription setup","round")}
         <button class="primary" type="submit">Ask ${icon("up")}</button>
       </div>
-      ${info.connected?`<div class="ai-plan subtle">Using ChatGPT plan ${admin?manageUsage+'<button type="button" id="ai-account-link" class="text-btn">Account</button>':"· Enter your private PIN to ask"}</div>`:""}
+      ${info.connected?`<div class="ai-plan subtle">Using ChatGPT plan${admin?manageUsage+'<button type="button" id="ai-account-link" class="text-btn">Account</button>':""}</div>`:""}
     </form>`,"ai-panel");
   $("#panel-title").insertAdjacentHTML("afterbegin",'<img src="/openai.svg" alt="">');
-  const form=$("#ai-form"),field=form.elements.question,pin=form.elements.pin;
+  const form=$("#ai-form"),field=form.elements.question;
   const answer=$("#ai-result"),status=$("#ai-status"),ask=$("[type=submit]",form),mic=$("[data-act=ai-mic]",form);
   const account=$("#ai-connect")||$("#ai-account-link");
   const controller=new AbortController();
@@ -281,7 +279,6 @@ async function askAI(result=""){
     status.textContent=text;
     status.classList.remove("form-error");
     field.disabled=ask.disabled=!!text;
-    if(pin)pin.disabled=!!text;
     if(account)account.disabled=!!text;
     for(const button of $$(".ai-examples button",answer))button.disabled=!!text;
     mic.disabled=!voice||!!text;
@@ -301,16 +298,13 @@ async function askAI(result=""){
     const question=field.value.trim();
     if(!question){field.focus();field.click();return}
     if(!info.connected){failed(new Error("Connect your plan on the Mac, then reopen AI."));return}
-    if(pin&&!/^[0-9]{6}$/.test(pin.value)){pin.focus();pin.click();return}
     $("#keyboard",panel)?.remove();
-    const body={question,pin:pin?.value};
-    if(pin)pin.value="";
     answer.innerHTML=`<p class="ai-question">${safe(question)}</p>`;
     answer.scrollTop=0;
     field.value="";
     busy("Thinking…");
     try{
-      const data=await aiPost("ask",body,controller.signal);
+      const data=await aiPost("ask",{question},controller.signal);
       answer.insertAdjacentHTML("beforeend",`<div class="reader">${safe(data.answer)}</div>`);
       field.placeholder="Ask another question…";
       busy();
