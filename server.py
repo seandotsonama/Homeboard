@@ -4,13 +4,16 @@ import re
 import socket
 import threading
 import time
+from http.client import HTTPException
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
+from subprocess import SubprocessError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
+import ai
 import blink_cameras
 import climate
 import household_calendar
@@ -243,7 +246,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def log_request(self, code="-", size="-"):
-        if not self.path.startswith(("/api/blink/", "/api/music/", "/api/calendar", "/api/climate/", "/callback", "/?")):
+        if not self.path.startswith(("/api/blink/", "/api/music/", "/api/calendar", "/api/climate/", "/api/ai", "/auth/", "/callback", "/?")):
             super().log_request(code, size)
 
     def reply(self, data, status=200, cookie=None):
@@ -275,6 +278,16 @@ class Handler(SimpleHTTPRequestHandler):
             return sonos.callback(self, parse_qs(url.query))
         if not self.valid_host():
             return self.send_error(403)
+        if url.path == "/api/ai":
+            return self.reply(ai.status(self.local_admin()))
+        if url.path == "/auth/callback":
+            if not self.local_admin():
+                return self.reply({"error": "Sign in on the Homeboard Mac."}, 403)
+            result = ai.finish_login(parse_qs(url.query))
+            self.send_response(303)
+            self.send_header("Location", "/?ai=" + result)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         if url.path == "/callback":
             return sonos.spotify_callback(self, parse_qs(url.query))
         if url.path == "/api/lights":
@@ -367,27 +380,45 @@ class Handler(SimpleHTTPRequestHandler):
         browser = self.path in ("/api/browser-settings", "/api/android-settings", "/api/sleep-settings", "/api/frame-volume")
         event = self.path in ("/api/calendar/events", "/api/calendar/events/edit", "/api/calendar/events/delete")
         members = self.path == "/api/calendar/members"
-        setup = self.path in ("/api/calendar/google", "/api/calendar/twilio", "/api/calendar/review",
+        voice = self.path == "/api/ai/transcribe"
+        setup = self.path in ("/api/ai/login", "/api/ai/logout", "/api/calendar/google", "/api/calendar/twilio", "/api/calendar/review",
                               "/api/climate/bond", "/api/climate/google")
         controls = self.path in ("/api/climate/fan", "/api/climate/nest")
         if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"] or
-                self.headers.get_content_type() != "application/json"):
+                self.headers.get_content_type() != ("audio/webm" if voice else "application/json")):
             return self.reply({"error": "Submit this form from Homeboard."}, 403)
         if setup and not self.local_admin():
             return self.reply({"error": "Open setup on the host Mac."}, 403)
         if members and not self.member_editor():
             return self.reply({"error": "Open User management from Homeboard Settings."}, 403)
-        if not (browser or event or members or setup or controls or self.path == "/api/lights" or self.path.startswith(("/api/blink/", "/api/music/"))):
+        if not (browser or event or members or setup or controls or voice or self.path in ("/api/lights", "/api/ai/ask")
+                or self.path.startswith(("/api/blink/", "/api/music/"))):
             return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= (65536 if event else 16384 if setup or members else 4096):
+            if not 0 < size <= (1048576 if voice else 65536 if event else 16384 if setup or members else 4096):
                 raise ValueError()
-            body = json.loads(self.rfile.read(size))
-            if not isinstance(body, dict):
-                raise ValueError()
+            body = self.rfile.read(size)
+            if not voice:
+                body = json.loads(body)
+                if not isinstance(body, dict):
+                    raise ValueError()
         except ValueError:
             return self.reply({"error": "Invalid Homeboard request."}, 400)
+        if self.path.startswith("/api/ai/"):
+            try:
+                if voice:
+                    return self.reply(ai.transcribe(body))
+                if self.path == "/api/ai/login":
+                    return self.reply({"url": ai.login(body, self.headers["Host"])})
+                if self.path == "/api/ai/logout":
+                    return self.reply(ai.logout())
+                return self.reply(ai.ask(body, self.local_admin()))
+            except (OSError, HTTPException, SubprocessError, json.JSONDecodeError, KeyError, TypeError):
+                message = "Couldn’t transcribe that recording. Try typing." if voice else "AI couldn’t finish. Try again."
+                return self.reply({"error": message}, 503)
+            except ValueError as error:
+                return self.reply({"error": str(error)}, 400)
         if controls or self.path in ("/api/climate/bond", "/api/climate/google"):
             try:
                 if self.path == "/api/climate/google":

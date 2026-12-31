@@ -38,9 +38,10 @@ header{display:flex;align-items:center;justify-content:space-between;gap:16px;mi
 #timer-enable{color:var(--accent)}
 #normal .dateblock{flex-shrink:0}
 #shell:has(#timer) #countdown{display:none}
-#dock{position:sticky;bottom:max(8px,env(safe-area-inset-bottom));z-index:5;display:grid;grid-template-columns:1fr 1.35fr repeat(10,minmax(0,1fr));gap:3px;margin-top:var(--gap);background:var(--panel);box-shadow:var(--shadow);padding:clamp(5px,.52vw,10px);border-radius:var(--radius)}
+#dock{position:sticky;bottom:max(8px,env(safe-area-inset-bottom));z-index:5;display:grid;grid-template-columns:1fr 1.35fr repeat(11,minmax(0,1fr));gap:3px;margin-top:var(--gap);background:var(--panel);box-shadow:var(--shadow);padding:clamp(5px,.52vw,10px);border-radius:var(--radius)}
 #dock button{min-width:0;height:var(--dock-height);flex-direction:column;gap:.24em;font-size:clamp(13px,1.1vw,23px);letter-spacing:-.015em;line-height:1.1;border-radius:calc(var(--radius) - 6px);color:var(--muted);position:relative;outline-offset:-2px}
-#dock button svg{width:1.62em;height:1.62em}
+#dock button :is(svg,img){width:1.62em;height:1.62em}
+.dark :is(#dock,.ai-panel) img[src="/openai.svg"]{filter:invert(1)}
 #dock [data-page=all]{background:var(--tint);color:var(--accent)}
 #dock button[aria-current]{background:var(--button);color:var(--onbutton)}
 #dock small{position:absolute;left:calc(50% + .42em);top:5%;background:#ffe2a1;color:#674512;min-width:1.5em;line-height:1.5;padding-inline:.2em;border-radius:1em;font-weight:700;font-size:max(.75em,11px)}
@@ -741,6 +742,50 @@ body:has(dialog[open]){overflow:hidden}
 .pin-choice{display:flex;align-items:center;gap:8px;min-height:44px;white-space:nowrap;font-size:16px;cursor:pointer}
 .pin-choice input{accent-color:var(--accent);width:18px;height:18px}
 .form-error{margin-top:12px;color:#c64939}
+.ai-panel[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:min(94vw,1050px);height:min(76dvh,720px);font-size:clamp(17px,1.25vw,24px)}
+.ai-panel .modal-head{padding-bottom:.75em;border-bottom:1px solid var(--line);margin-bottom:0}
+.ai-panel h2{display:flex;align-items:center;gap:.35em}
+.ai-panel h2 img{width:1.2em;height:1.2em}
+#ai-result{overflow-wrap:anywhere;padding:1.2em .25em}
+.ai-intro{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.2em;text-align:center}
+.ai-intro h3{font-size:1.45em;letter-spacing:-.03em;font-weight:600}
+.ai-intro p{line-height:1.55;color:var(--muted)}
+.ai-examples{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.ai-examples button,.ai-question{padding:.75em 1em;background:var(--soft);border-radius:16px}
+.ai-examples button{min-height:44px;font-size:.84em;color:var(--accent)}
+.ai-question{background:var(--tint);width:fit-content;margin:0 0 1em auto;max-width:90%;white-space:pre-wrap}
+#ai-status{font-size:.9em;color:var(--accent);margin:0 0 .65em}
+#ai-status.form-error{color:#b3392b}
+.dark #ai-status.form-error{color:#ffab9d}
+#ai-status:empty{display:none}
+.ai-entry{display:flex;align-items:center;gap:10px;padding:10px;border-radius:20px;border:1px solid var(--line);background:var(--soft)}
+.ai-entry :is(textarea,input){min-width:0;padding:8px;border:0;border-radius:10px;line-height:1.35;outline-offset:0}
+.ai-entry ::placeholder{color:var(--muted);opacity:1}
+.ai-entry textarea{flex:1;resize:none;background:transparent}
+.ai-entry input{width:7em;min-height:44px;background:var(--panel);text-align:center;font-size:.9em}
+.ai-entry .round,.ai-entry .primary{height:clamp(48px,3.5vw,64px)}
+.ai-entry .round{width:auto;padding:0 .5em}
+.ai-entry .round[aria-label="Stop recording"]{background:#b73336;color:#fff}
+.ai-plan{display:flex;flex-wrap:wrap;align-items:center;gap:.75em;margin-top:.8em}
+.ai-plan button{font-size:inherit;margin-left:auto;padding:0}
+#ai-account{line-height:1.5}
+#ai-account p{margin-bottom:1em}
+#ai-account select{font:inherit;color:inherit;background:var(--soft);padding:12px;border:1px solid var(--line);border-radius:12px}
+#ai-account .primary{background:#fff;color:#000;border:1px solid var(--line)}
+@media(max-width:650px){
+  .ai-panel[open]{padding:14px;height:86dvh}
+  .ai-entry{display:grid;grid-template-columns:1fr auto auto;gap:6px;padding:7px}
+  .ai-entry textarea{grid-column:1/-1}
+  .ai-entry input{width:100%;height:44px}
+  .ai-entry .round{grid-column:2}
+  .ai-plan{font-size:13px;gap:.45em}
+  .ai-setup .form-actions{flex-wrap:wrap}
+}
+@media(max-height:550px){
+  .ai-panel:has(#keyboard){padding:8px;grid-template-rows:auto;align-content:center}
+  .ai-panel:has(#keyboard) :is(.modal-head,.ai-plan,#ai-result){display:none}
+  .ai-panel:has(#keyboard) textarea{height:44px}
+}
 dialog.agenda{width:min(94vw,clamp(510px,35vw,680px));font-size:clamp(17px,1.2vw,24px)}
 .agenda::backdrop{background:#0b24393d;backdrop-filter:none}
 .agenda .modal-head{margin-bottom:10px}
@@ -946,7 +991,8 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
 }
 @media (max-width:830px){
   :root{--dock-height:110px}
-  #dock{grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;padding:4px}
+  #dock{grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;padding:4px}
+  #dock [data-page=all]{grid-column:span 2}
   #dock button{height:50px;font-size:clamp(11px,2.8vw,14px);gap:2px}
   #dock [data-page=all] svg{width:16px;height:16px}
   #board[data-view=all]{grid-template:repeat(5,minmax(148px,1fr))/repeat(2,minmax(0,1fr));overflow-y:auto;gap:10px;padding:3px}
@@ -989,14 +1035,15 @@ dialog.event-panel{margin:0 0 0 auto;border-radius:28px 0 0 28px;width:min(100vw
   #toast{width:max-content;max-width:88%}
 }
 @media (max-width:450px){
-  #dock{grid-template-columns:1fr 1.17fr repeat(4,minmax(0,1fr));gap:1px}
+  #dock{gap:1px}
   #normal{gap:4px}
   #normal:has(#countdown:not([hidden])) [data-act=theme]{display:none}
   #timer-enable:not([hidden])+#countdown{display:none}
   #board[data-view=all]{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-auto-rows:170px}
 }
 @media (max-width:370px){
-  #dock{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #dock{grid-template-columns:repeat(5,minmax(0,1fr))}
+  #dock [data-page=lights]{grid-column:span 2}
   #dock button{height:44px}
   :root{--dock-height:142px}
 }

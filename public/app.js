@@ -23,6 +23,7 @@ const pages={
 const linkedPages=["music","calendar","lights","all","climate"];
 let beforeAll="home";
 const paths = {
+  mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/>',
   bulb:'<path d="M9 17c0-3.5-4-4.2-4-9a7 7 0 0 1 14 0c0 4.8-4 5.5-4 9Z"/><path d="M9.5 20h5m-4 2.5h3"/>',
   people:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 4 5v1"/>',
   music:'<path d="M9 18V5l12-3v13M9 9l12-3"/><ellipse cx="5.5" cy="18.5" rx="3.5" ry="2.5"/><ellipse cx="17.5" cy="15.5" rx="3.5" ry="2.5"/>',
@@ -87,7 +88,8 @@ root.classList.toggle("dark", localStorage.getItem("homeboard-theme")==="dark");
 $$("[data-i]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.i)));
 dock.innerHTML=Object.entries(pages).filter(([key])=>key!=="settings").map(([key,[label,glyph]])=>
   `<button data-page="${key}" aria-controls="board" ${key==="climate"?'title="Thermostat & Fan"':""}>
-    ${icon(glyph)}<span>${label}</span>${key==="lights"?"<small hidden></small>":""}</button>`).join("");
+    ${icon(glyph)}<span>${label}</span>${key==="lights"?"<small hidden></small>":""}</button>`).join("")+
+  '<button data-act="ai" aria-haspopup="dialog" aria-controls="panel"><img src="/openai.svg" alt=""><span>AI</span></button>';
 
 function clock(){
   const now=new Date(), time=shortTime(now).split(/\s+/);
@@ -197,6 +199,170 @@ async function request(route,options){
   const data=await result.json();
   if(!result.ok)throw new Error(data.error || "Unable to load the dashboard.");
   return data;
+}
+const aiPost=(route,body,signal)=>request("ai/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal});
+const manageUsage='<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Manage usage</a>';
+function aiAccount({accounts,active},message=""){
+  const options=Object.entries(accounts).map(([id,email])=>`<option value="${safe(id)}">${safe(email)} · ${safe(id.slice(-5))}</option>`).join("");
+  modal("AI account",`<form id="ai-account" method="dialog" autocomplete="off">
+    ${active?`<p>Using the ChatGPT plan for <strong>${safe(accounts[active])}</strong>.</p>
+      <p>Sign out to change the account or reset your display PIN. ${manageUsage}</p>`:
+      `<p>Allow Homeboard to use your ChatGPT plan for answers. Choose a private PIN to use your plan on the shared display.</p>
+      ${options?`<label class="field">ChatGPT account<select name="client">${options}<option value="">Add another account</option></select></label>`:""}
+      <label class="field">New six-digit display PIN<input type="password" name="pin" autocomplete="new-password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required></label>`}
+    <p class="form-error" role="alert">${safe(message)}</p>
+    <div class="form-actions"><button type="button" id="ai-back" class="quiet">Back</button>
+      ${active?'<button class="secondary">Sign out</button>':'<button class="primary"><img src="/openai.svg" alt="">Continue with ChatGPT</button>'}
+    </div></form>`,"ai-setup");
+  $("#ai-back").onclick=()=>askAI();
+  $("#ai-account").onsubmit=async e=>{
+    e.preventDefault();
+    const form=e.currentTarget;
+    const data=Object.fromEntries(new FormData(form));
+    for(const button of $$("button",form))button.disabled=true;
+    try{
+      if(active){
+        const {revoked}=await aiPost("logout",{});
+        if(form.isConnected)askAI(revoked?"signedOut":"unconfirmed");
+      }else{
+        const {url}=await aiPost("login",data);
+        if(form.isConnected)location.assign(url);
+      }
+    }catch(error){
+      $(".form-error",form).textContent=error.message;
+      for(const button of $$("button",form))button.disabled=false;
+    }
+  };
+}
+async function askAI(result=""){
+  let info;
+  try{info=await request("ai",{signal:AbortSignal.timeout(5000)})}
+  catch{notify("Can’t reach AI on the Homeboard Mac. Try again.");return}
+  const admin=info.accounts&&!screenOnly;
+  if(admin&&result==="welcome"&&info.connected){
+    modal("You’re using your ChatGPT plan",`<p>Homeboard questions now use your plan. ${manageUsage} in ChatGPT settings.</p>
+      <div class="form-actions"><button id="ai-continue" class="primary">Got it</button></div>`);
+    $("#ai-continue").onclick=()=>askAI();
+    return;
+  }
+  const message={expired:"Sign-in expired. Try again.",cancelled:"Sign-in was cancelled.",
+    limited:"This account hasn’t granted access to an eligible ChatGPT plan.",
+    failed:"Couldn’t verify this ChatGPT account. Check your plan and try again.",
+    unconfirmed:"Signed out locally. Check app access in ChatGPT settings to confirm disconnection."}[result];
+  if(admin&&message)return aiAccount(info,message);
+  const voice=info.connected&&info.voice&&window.isSecureContext&&navigator.mediaDevices?.getUserMedia&&window.MediaRecorder?.isTypeSupported("audio/webm;codecs=opus");
+  const prompt=info.connected?`<h3>What would you like to know?</h3>
+    <div class="ai-examples"><button>How many teaspoons are in a tablespoon?</button><button>What can I make with rice and eggs?</button></div>`:
+    `<h3>Connect your ChatGPT plan</h3>${admin?'<button id="ai-connect" class="primary">Set up AI</button>':
+    '<p>On the Homeboard Mac, open <strong>http://127.0.0.1:8787</strong> and choose AI → Set up AI.</p>'}`;
+  modal("Ask AI",`<div id="ai-result" class="scroll" aria-live="polite"><div class="ai-intro">${prompt}</div></div>
+    <form id="ai-form" method="dialog" autocomplete="off">
+      <p id="ai-status" role="status"></p>
+      <div class="ai-entry">
+        <textarea name="question" aria-label="Question" placeholder="Type a question…" rows="2" maxlength="1000" autofocus></textarea>
+        ${admin||!info.connected?"":'<input type="password" name="pin" autocomplete="off" placeholder="6-digit PIN" aria-label="AI PIN" inputmode="numeric" maxlength="6">'}
+        ${btn("ai-mic","mic",voice?"Speak a question":"Voice input needs a local microphone and transcription setup","round")}
+        <button class="primary" type="submit">Ask ${icon("up")}</button>
+      </div>
+      ${info.connected?`<div class="ai-plan subtle">Using ChatGPT plan ${admin?manageUsage+'<button type="button" id="ai-account-link" class="text-btn">Account</button>':"· Enter your private PIN to ask"}</div>`:""}
+    </form>`,"ai-panel");
+  $("#panel-title").insertAdjacentHTML("afterbegin",'<img src="/openai.svg" alt="">');
+  const form=$("#ai-form"),field=form.elements.question,pin=form.elements.pin;
+  const answer=$("#ai-result"),status=$("#ai-status"),ask=$("[type=submit]",form),mic=$("[data-act=ai-mic]",form);
+  const account=$("#ai-connect")||$("#ai-account-link");
+  const controller=new AbortController();
+  let recorder,stopID;
+  if(account)account.onclick=()=>aiAccount(info);
+  for(const button of $$(".ai-examples button",answer))button.onclick=()=>{
+    field.value=button.textContent;
+    field.focus();
+  };
+  function busy(text=""){
+    status.textContent=text;
+    status.classList.remove("form-error");
+    field.disabled=ask.disabled=!!text;
+    if(pin)pin.disabled=!!text;
+    if(account)account.disabled=!!text;
+    for(const button of $$(".ai-examples button",answer))button.disabled=!!text;
+    mic.disabled=!voice||!!text;
+  }
+  function failed(error){
+    busy();
+    status.classList.add("form-error");
+    status.textContent=error instanceof TypeError?"Can’t reach Homeboard. Try again.":error.message;
+  }
+  busy();
+  field.onkeydown=e=>{
+    if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(ask.disabled)return;
+    const question=field.value.trim();
+    if(!question){field.focus();field.click();return}
+    if(!info.connected){failed(new Error("Connect your plan on the Mac, then reopen AI."));return}
+    if(pin&&!/^[0-9]{6}$/.test(pin.value)){pin.focus();pin.click();return}
+    $("#keyboard",panel)?.remove();
+    const body={question,pin:pin?.value};
+    if(pin)pin.value="";
+    answer.innerHTML=`<p class="ai-question">${safe(question)}</p>`;
+    answer.scrollTop=0;
+    field.value="";
+    busy("Thinking…");
+    try{
+      const data=await aiPost("ask",body,controller.signal);
+      answer.insertAdjacentHTML("beforeend",`<div class="reader">${safe(data.answer)}</div>`);
+      field.placeholder="Ask another question…";
+      busy();
+    }catch(error){
+      field.value=question;
+      answer.replaceChildren();
+      failed(error);
+    }
+  };
+  panel.addEventListener("close",()=>{
+    controller.abort();
+    clearTimeout(stopID);
+    if(recorder?.state==="recording")recorder.stop();
+    recorder?.stream.getTracks().forEach(track=>track.stop());
+  },{once:true});
+  mic.onclick=async()=>{
+    if(recorder?.state==="recording"){mic.disabled=true;recorder.stop();return}
+    busy("Opening microphone…");
+    let stream;
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      if(!form.isConnected||!panel.open||controller.signal.aborted){stream.getTracks().forEach(track=>track.stop());return}
+      recorder=new MediaRecorder(stream,{mimeType:"audio/webm;codecs=opus",audioBitsPerSecond:64000});
+      const chunks=[];
+      recorder.ondataavailable=e=>chunks.push(e.data);
+      recorder.onstop=async()=>{
+        clearTimeout(stopID);
+        stream.getTracks().forEach(track=>track.stop());
+        if(!panel.open||controller.signal.aborted)return;
+        mic.setAttribute("aria-label",mic.title="Speak a question");
+        mic.innerHTML=icon("mic");
+        busy("Transcribing…");
+        try{
+          const {text}=await request("ai/transcribe",{method:"POST",body:new Blob(chunks,{type:"audio/webm"}),signal:controller.signal});
+          const question=(field.value+" "+text).trim();
+          if(question.length>field.maxLength)throw new Error("That question is too long. Try a shorter recording.");
+          field.value=question;
+          busy();
+          status.textContent="Check the text, then tap Ask.";
+        }catch(error){failed(error)}
+      };
+      recorder.start();
+      stopID=setTimeout(()=>recorder.stop(),30000);
+      busy("Listening… Tap Stop when you’re done.");
+      mic.disabled=false;
+      mic.setAttribute("aria-label",mic.title="Stop recording");
+      mic.textContent="Stop";
+    }catch{
+      stream?.getTracks().forEach(track=>track.stop());
+      failed(new Error("Microphone unavailable. Check its permission or type your question."));
+    }
+  };
 }
 async function save(changes){
   if(saving||screenOnly)return false;
@@ -2259,6 +2425,7 @@ document.addEventListener("click",async e=>{
   if(d.camPage){cameraPage+=Number(d.camPage);renderCameras();return}
   if(d.retry)return refresh();
   switch(d.act){
+    case "ai":askAI();break;
     case "theme":
       root.classList.toggle("dark");
       localStorage.setItem("homeboard-theme",root.classList.contains("dark")?"dark":"light");appearance();break;
@@ -2367,6 +2534,11 @@ if(openingMembers)board.dataset.view="settings";
 if(location.pathname==="/climate-setup")board.dataset.view="climate";
 if(openingSetup||location.hash==="#calendar")board.dataset.view="calendar";
 clock();appearance();sync().then(()=>{
+  const signIn=new URLSearchParams(location.search).get("ai");
+  if(onMac&&signIn){
+    history.replaceState(null,"","/");
+    askAI(signIn);
+  }
   if(location.pathname==="/climate-setup"){
     const host=location.hash.slice(1);
     const result=new URLSearchParams(location.search).get("nest");
@@ -2387,6 +2559,7 @@ setInterval(()=>{if(!panel.open||$("#panel [data-agenda]"))loadCalendar()},30000
 setInterval(()=>{if(!document.hidden&&!draft&&$("#cameras")&&!viewing)loadBlink()},30000);
 document.addEventListener("fullscreenchange",appearance);
 document.addEventListener("visibilitychange",()=>{
+  if(document.hidden&&panel.classList.contains("ai-panel"))panel.close();
   if(document.hidden){stopRadar();stopVideo();return}
   if(nextTimer)tickTimer();
   clock();sync();if(state&&!draft){refresh();loadBlink()}
