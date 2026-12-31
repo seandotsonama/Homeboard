@@ -10,6 +10,7 @@ services:
       - no-new-privileges:true
     environment:
       - HOMEBOARD_DISPLAY_IP
+      - HOMEBOARD_WHISPER_PORT
       - SONOS_HOSTS
     ports:
       - "127.0.0.1:8787:8788"
